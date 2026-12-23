@@ -45,6 +45,9 @@ dialog::backdrop{background:#000a}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:right;padding:.75rem .25rem;border-bottom:1px solid var(--line)}
 th:first-child{text-align:left}
+button.link{border:0;background:none;padding:0;text-decoration:underline;font-weight:700;text-align:left}
+tfoot{font-weight:700}
+dialog .actions{margin-top:1rem}
 @media(min-width:40rem){
   body{padding-bottom:0}
   header select{width:auto}
@@ -103,7 +106,7 @@ const stats = (rows, species) => {
   return {
     days: new Set(rows.map(r => r.data)).size,
     species: [...per].map(([id, x]) => ({
-      nome: species.find(s => s.id === id)?.nome ?? '?', rec: x.rec, persi: x.persi, giorni: x.giorni.size
+      id, nome: species.find(s => s.id === id)?.nome ?? '?', rec: x.rec, persi: x.persi, giorni: x.giorni.size
     })).sort((a, b) => b.rec - a.rec || a.nome.localeCompare(b.nome))
   };
 };
@@ -206,8 +209,30 @@ function renderDash(season) {
     h('h2', {}, 'Totali per selvatico'),
     s.species.length
       ? h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, x.nome), h('td', {}, String(x.rec)), h('td', {}, String(x.persi)), h('td', {}, String(x.giorni))))))
+          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(x) }, x.nome)), h('td', {}, String(x.rec)), h('td', {}, String(x.persi)), h('td', {}, String(x.giorni))))))
       : h('p', { class: 'muted' }, 'Ancora nessun selvatico registrato in questa annata.'));
+}
+
+// Dettaglio su tutte le annate, indipendente dal filtro in testata
+function showSpecies({ id, nome }) {
+  const rows = db.giornate.filter(r => r.selvatico_id === id);
+  const perSeason = [...db.annate].sort((a, b) => b.data_inizio.localeCompare(a.data_inizio))
+    .map(a => [a.descrizione, inSeason(rows, a)]);
+  const outside = rows.filter(r => !db.annate.some(a => inSeason([r], a).length));
+  if (outside.length) perSeason.push(['Fuori annata', outside]);
+  const line = (label, list) => {
+    const x = stats(list, db.selvatici).species[0];
+    return h('tr', {}, h('th', { scope: 'row' }, label), [x.rec, x.persi, x.giorni].map(n => h('td', {}, String(n))));
+  };
+  const dlg = $('dlg');
+  dlg.replaceChildren(
+    h('h2', { id: 'dlgTitle' }, nome),
+    h('table', {},
+      h('thead', {}, h('tr', {}, ['Annata', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, perSeason.filter(([, list]) => list.length).map(([label, list]) => line(label, list))),
+      h('tfoot', {}, line('Totale', rows))),
+    h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Chiudi')));
+  dlg.showModal();
 }
 
 function renderList(table, season) {
