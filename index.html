@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HuntingDiary</title>
+<style>
+:root{--bg:#fff;--surface:#fff;--ink:#14201a;--muted:#52615a;--line:#d5ddd8;--band:#17301f;--blaze:#ff7a1a;--err:#a93c00;--focus:#b34700;color-scheme:light}
+:root[data-theme=dark]{--bg:#0f1713;--surface:#18231d;--ink:#edf3ef;--muted:#a3b3aa;--line:#2f4037;--band:#1d3b28;--err:#ff9a52;--focus:#ffb066;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.45 system-ui,sans-serif;padding-bottom:5rem}
+h1,h2,.num{font-family:"Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;font-stretch:condensed}
+header{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:var(--band);color:#fff;padding:1rem max(1rem,calc(50% - 22rem))}
+h1{margin:0 auto 0 0;font-size:1.9rem}
+h2{font-size:1.6rem;margin:1.5rem 0 .75rem}
+main{max-width:46rem;margin:auto;padding:0 1rem 1rem}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.5rem .8rem;min-height:2.75rem}
+input,select,textarea{width:100%}
+header button,header select{background:var(--band);color:#fff;border-color:#ffffff66}
+header select{width:100%;font-weight:600}
+button{cursor:pointer}
+button.primary{background:var(--blaze);color:#1a1206;border-color:var(--blaze);font-weight:700}
+main>button.primary,form>button.primary{width:100%}
+button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+header :focus-visible{outline-color:#ffb066}
+nav{position:fixed;inset:auto 0 0;z-index:1;display:flex;background:var(--band);padding:.35rem .25rem}
+nav button{flex:1;min-width:0;border:0;padding:.25rem;font-size:.8rem}
+nav button[aria-current=page]{background:var(--blaze);color:#1a1206;font-weight:700}
+ul{list-style:none;padding:0;margin:1rem 0}
+li{display:grid;grid-template-columns:3.75rem 1fr;gap:.25rem .9rem;padding:.9rem 0;border-bottom:1px solid var(--line);align-items:center}
+li.plain{grid-template-columns:1fr auto}
+.date{grid-row:span 2;align-self:start;background:var(--band);color:#fff;border-radius:10px;text-align:center;padding:.35rem 0}
+.date b{display:block;font-size:1.7rem;line-height:1.1}
+.muted{color:var(--muted);overflow-wrap:anywhere}
+.actions{display:flex;gap:.5rem;justify-content:end}
+li .actions button{min-height:2.75rem;font-size:.85rem;border:0;text-decoration:underline;background:none}
+label{display:grid;gap:.25rem;margin-bottom:.75rem;font-weight:600}
+[aria-invalid=true]{border:2px solid var(--err)}
+.error{color:var(--err);font-weight:600}
+dialog{background:var(--bg);color:var(--ink);border:0;border-radius:18px 18px 0 0;width:100%;max-width:none;margin:auto 0 0}
+dialog::backdrop{background:#000a}
+.big{font-size:6rem;font-weight:700;line-height:1;background:var(--blaze);color:#1a1206;border-radius:14px;padding:1rem}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:right;padding:.75rem .25rem;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left}
+@media(min-width:40rem){
+  body{padding-bottom:0}
+  header select{width:auto}
+  nav{position:static;width:100%;padding:0;gap:.25rem}
+  nav button{flex:0 0 auto;padding:.5rem 1rem;font-size:1rem}
+  main>button.primary{width:auto}
+  dialog{width:28rem;margin:auto;border-radius:18px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>HuntingDiary</h1>
+  <button id="theme" type="button">Cambia tema</button>
+  <button id="logout" type="button" hidden>Esci</button>
+  <select id="season" aria-label="Annata venatoria" hidden></select>
+  <nav id="nav" aria-label="Sezioni" hidden></nav>
+</header>
+<main>
+  <p id="status" role="status"></p>
+  <div id="view"></div>
+</main>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+'use strict';
+// CONFIGURA: Project Settings > API. La chiave anon è pubblica; la protezione è la RLS.
+const SUPABASE_URL = 'https://dwaydmyybziwfkstqfhb.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_A5ubjswcwZxUyMY-Br2-pw_jc2c91Jc';
+
+const $ = id => document.getElementById(id);
+// Solo textContent/append: nessun innerHTML con dati utente (XSS)
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs))
+    if (k.startsWith('on')) el[k] = v;
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  el.append(...kids.flat().filter(x => x != null && x !== false));
+  return el;
+};
+const today = () => new Date().toLocaleDateString('sv');
+const fmtDate = d => d.split('-').reverse().join('/');
+const euro = n => Number(n).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+
+/* ---- logica pura ---- */
+const inSeason = (rows, s) => s ? rows.filter(r => r.data >= s.data_inizio && r.data <= s.data_fine) : rows;
+const stats = (rows, species) => {
+  const per = new Map();
+  for (const r of rows) {
+    if (r.selvatico_id == null) continue;
+    const x = per.get(r.selvatico_id) || { rec: 0, persi: 0, giorni: new Set() };
+    x.rec += r.recuperati; x.persi += r.persi; x.giorni.add(r.data);
+    per.set(r.selvatico_id, x);
+  }
+  return {
+    days: new Set(rows.map(r => r.data)).size,
+    species: [...per].map(([id, x]) => ({
+      nome: species.find(s => s.id === id)?.nome ?? '?', rec: x.rec, persi: x.persi, giorni: x.giorni.size
+    })).sort((a, b) => b.rec - a.rec || a.nome.localeCompare(b.nome))
+  };
+};
+const validate = (table, v) => {
+  const e = {};
+  for (const f of ENTITIES[table].fields) {
+    const x = v[f.k];
+    if (f.required && (x == null || x === '')) e[f.k] = `Compila il campo "${f.label}".`;
+    else if (f.type === 'number' && x != null && (!Number.isFinite(x) || x < f.min || (f.step === 1 && !Number.isInteger(x))))
+      e[f.k] = `"${f.label}": inserisci un numero${f.step === 1 ? ' intero' : ''} da ${f.min} in su.`;
+  }
+  if (table === 'giornate' && !v.selvatico_id && (v.recuperati > 0 || v.persi > 0)) e.selvatico_id = 'Scegli il selvatico oppure metti 0 nei capi.';
+  if (table === 'annate' && v.data_fine && v.data_fine < v.data_inizio) e.data_fine = 'La fine non può precedere l’inizio.';
+  return e;
+};
+
+/* ---- definizione entità ---- */
+const F = (k, label, type = 'text', extra = {}) => ({ k, label, type, required: true, ...extra });
+const ENTITIES = {
+  giornate: { title: 'Diario', add: 'Aggiungi giornata', empty: 'Nessuna giornata in questa annata.',
+    fields: [F('data', 'Data', 'date'), F('selvatico_id', 'Selvatico', 'species', { required: false }),
+      F('recuperati', 'Capi recuperati', 'number', { min: 0, step: 1, value: 0 }), F('persi', 'Capi persi', 'number', { min: 0, step: 1, value: 0 }), F('note', 'Note', 'textarea', { required: false })],
+    main: r => r.selvatico_id ? `${db.selvatici.find(s => s.id === r.selvatico_id)?.nome ?? '?'}: ${r.recuperati} recuperati, ${r.persi} persi` : 'Uscita a vuoto',
+    sub: r => r.note },
+  acquisti: { title: 'Acquisti', add: 'Aggiungi acquisto', empty: 'Nessun acquisto in questa annata.',
+    fields: [F('data', 'Data', 'date'), F('negozio', 'Negozio'), F('descrizione', 'Descrizione'),
+      F('tipologia', 'Tipologia', 'select', { options: ['cartucce', 'abbigliamento', 'accessori'] }),
+      F('qta', 'Quantità', 'number', { min: 1, step: 1, value: 1 }), F('costo', 'Costo totale (€)', 'number', { min: 0, step: 0.01 })],
+    main: r => `${r.descrizione}: ${euro(r.costo)}`,
+    sub: r => `${r.negozio}, ${r.tipologia}, quantità ${r.qta}` },
+  selvatici: { title: 'Selvatici', add: 'Aggiungi selvatico', empty: 'Aggiungi il primo selvatico per poterlo scegliere nel diario.',
+    fields: [F('nome', 'Nome')], main: r => r.nome },
+  annate: { title: 'Annate', add: 'Aggiungi annata', empty: 'Crea un’annata per filtrare diario e dashboard.',
+    fields: [F('descrizione', 'Descrizione'), F('data_inizio', 'Data inizio', 'date'), F('data_fine', 'Data fine', 'date')],
+    main: r => r.descrizione, sub: r => `dal ${fmtDate(r.data_inizio)} al ${fmtDate(r.data_fine)}` }
+};
+
+/* ---- stato e dati ---- */
+let sb, userId = null, tab = 'dash', seasonId = null;
+let db = { giornate: [], acquisti: [], selvatici: [], annate: [] };
+
+const errText = e => {
+  if (!navigator.onLine || /fetch|network|abort|timeout/i.test(e.message)) return 'Connessione assente o lenta. Controlla la rete e riprova.';
+  return { '23503': 'Selvatico usato nel diario: non può essere eliminato.', '23505': 'Esiste già un selvatico con questo nome.',
+    '23P01': 'Le date si sovrappongono a un’altra annata.' }[e.code] || e.message;
+};
+const check = ({ data, error }) => { if (error) throw error; return data; };
+
+// Supabase restituisce max 1000 righe per richiesta
+async function fetchAll(table) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const page = check(await sb.from(table).select('*').order('id').range(from, from + 999));
+    rows.push(...page);
+    if (page.length < 1000) return rows;
+  }
+}
+
+async function load() {
+  const uid = userId;
+  $('status').textContent = 'Caricamento…'; $('view').replaceChildren();
+  try {
+    const names = Object.keys(db);
+    const res = await Promise.all(names.map(fetchAll));
+    if (uid !== userId) return;
+    names.forEach((n, i) => db[n] = res[i]);
+    $('status').textContent = '';
+    render();
+  } catch (e) {
+    $('status').textContent = '';
+    $('view').replaceChildren(h('p', { class: 'error', role: 'alert' }, errText(e)), h('button', { onclick: load }, 'Riprova'));
+  }
+}
+
+/* ---- viste ---- */
+function render() {
+  const seasons = [...db.annate].sort((a, b) => b.data_inizio.localeCompare(a.data_inizio));
+  // default: annata in corso, altrimenti la più recente
+  if (seasonId !== 0 && !seasons.some(s => s.id === seasonId))
+    seasonId = (seasons.find(s => s.data_inizio <= today() && s.data_fine >= today()) || seasons[0])?.id ?? null;
+  $('season').replaceChildren(h('option', { value: 0 }, 'Tutte le annate'), ...seasons.map(s => h('option', { value: s.id }, s.descrizione)));
+  $('season').value = seasonId ?? 0;
+  $('nav').replaceChildren(...[['dash', 'Dashboard'], ['giornate', 'Diario'], ['acquisti', 'Acquisti'], ['selvatici', 'Selvatici'], ['annate', 'Annate']]
+    .map(([k, t]) => h('button', { 'aria-current': k === tab && 'page', onclick: () => { tab = k; render(); $('nav').querySelector('[aria-current]').focus(); } }, t)));
+  const season = db.annate.find(s => s.id === seasonId);
+  tab === 'dash' ? renderDash(season) : renderList(tab, season);
+}
+
+function renderDash(season) {
+  const s = stats(inSeason(db.giornate, season), db.selvatici);
+  $('view').replaceChildren(
+    h('h2', {}, 'Giorni di caccia'), h('div', { class: 'num big' }, String(s.days)),
+    h('h2', {}, 'Totali per selvatico'),
+    s.species.length
+      ? h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
+          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, x.nome), h('td', {}, String(x.rec)), h('td', {}, String(x.persi)), h('td', {}, String(x.giorni))))))
+      : h('p', { class: 'muted' }, 'Ancora nessun selvatico registrato in questa annata.'));
+}
+
+function renderList(table, season) {
+  const ent = ENTITIES[table];
+  const dated = table === 'giornate' || table === 'acquisti';
+  let rows = dated ? inSeason(db[table], season) : db[table];
+  const key = dated ? 'data' : table === 'annate' ? 'data_inizio' : 'nome';
+  rows = [...rows].sort((a, b) => table === 'selvatici' ? a[key].localeCompare(b[key]) : b[key].localeCompare(a[key]) || b.id - a.id);
+  $('view').replaceChildren(
+    h('h2', {}, ent.title),
+    h('button', { class: 'primary', onclick: () => openForm(table) }, ent.add),
+    table === 'acquisti' && rows.length ? h('p', {}, `Spesa: ${euro(rows.reduce((t, r) => t + Math.round(r.costo * 100), 0) / 100)}`) : '',
+    rows.length ? h('ul', {}, rows.map(r => h('li', { class: !dated && 'plain' },
+      dated && h('div', { class: 'date num' }, h('b', {}, r.data.slice(8)), h('span', {}, `${r.data.slice(5, 7)}/${r.data.slice(2, 4)}`)),
+      h('div', {}, h('strong', {}, ent.main(r)), h('div', { class: 'muted' }, ent.sub?.(r) || '')),
+      h('div', { class: 'actions' },
+        h('button', { onclick: () => openForm(table, r), 'aria-label': `Modifica ${ent.main(r)}` }, 'Modifica'),
+        h('button', { onclick: e => remove(table, r, e.target), 'aria-label': `Elimina ${ent.main(r)}` }, 'Elimina')))))
+      : h('p', { class: 'muted' }, ent.empty));
+}
+
+/* ---- scrittura ---- */
+async function remove(table, row, btn) {
+  if (!confirm(`Eliminare "${ENTITIES[table].main(row)}"?`)) return;
+  btn.disabled = true;
+  try {
+    check(await sb.from(table).delete().eq('id', row.id));
+    db[table] = db[table].filter(r => r.id !== row.id);
+    render(); $('status').textContent = 'Voce eliminata.';
+  } catch (e) { $('status').textContent = errText(e); btn.disabled = false; }
+}
+
+function openForm(table, row) {
+  const ent = ENTITIES[table], dlg = $('dlg'), inputs = {};
+  const fields = ent.fields.map(f => {
+    const a = { name: f.k, required: f.required };
+    let el;
+    if (f.type === 'textarea') el = h('textarea', { ...a, rows: 3, maxlength: 2000 });
+    else if (f.type === 'select') el = h('select', a, f.options.map(o => h('option', { value: o }, o)));
+    else if (f.type === 'species') el = h('select', a, h('option', { value: '' }, 'Nessuno (uscita a vuoto)'),
+      [...db.selvatici].sort((x, y) => x.nome.localeCompare(y.nome)).map(s => h('option', { value: s.id }, s.nome)));
+    else el = h('input', { ...a, type: f.type, min: f.min, step: f.step, maxlength: f.type === 'text' ? 120 : null });
+    el.value = row ? row[f.k] ?? '' : f.value ?? (f.k === 'data' ? today() : el.tagName === 'SELECT' ? el.options[0].value : '');
+    inputs[f.k] = el;
+    return h('label', {}, f.label, el);
+  });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const save = h('button', { class: 'primary' }, 'Salva');
+  const form = h('form', { novalidate: true },
+    h('h2', { id: 'dlgTitle' }, row ? 'Modifica' : ent.add), fields, err,
+    h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Annulla'), save));
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const v = {};
+    for (const f of ent.fields) {
+      const s = inputs[f.k].value.trim();
+      v[f.k] = s === '' ? null : f.type === 'number' || f.type === 'species' ? Number(s) : s;
+      inputs[f.k].removeAttribute('aria-invalid');
+    }
+    const errors = validate(table, v), [bad] = Object.keys(errors);
+    if (bad) { err.textContent = errors[bad]; inputs[bad].setAttribute('aria-invalid', 'true'); inputs[bad].focus(); return; }
+    save.disabled = true; save.textContent = 'Salvataggio…'; err.textContent = '';
+    try {
+      const q = row ? sb.from(table).update(v).eq('id', row.id) : sb.from(table).insert(v);
+      const saved = check(await q.select().single());
+      db[table] = [...db[table].filter(r => r.id !== saved.id), saved];
+      dlg.close(); render(); $('status').textContent = 'Voce salvata.';
+    } catch (e) { err.textContent = errText(e); save.disabled = false; save.textContent = 'Salva'; } // i dati restano nel form
+  };
+  dlg.replaceChildren(form);
+  dlg.showModal();
+}
+
+/* ---- autenticazione ---- */
+function showLogin() {
+  $('nav').hidden = $('season').hidden = $('logout').hidden = true;
+  $('dlg').close(); $('status').textContent = '';
+  const email = h('input', { type: 'email', autocomplete: 'username', required: true });
+  const pwd = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const btn = h('button', { class: 'primary' }, 'Accedi');
+  $('view').replaceChildren(h('form', { onsubmit: async ev => {
+    ev.preventDefault();
+    btn.disabled = true; err.textContent = '';
+    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pwd.value });
+    if (error) { err.textContent = error.code === 'invalid_credentials' ? 'Email o password errate.' : errText(error); btn.disabled = false; }
+  } }, h('h2', {}, 'Accedi'), h('label', {}, 'Email', email), h('label', {}, 'Password', pwd), err, btn));
+}
+
+/* ---- test (?test) ---- */
+function runTests() {
+  const sp = [{ id: 1, nome: 'Fagiano' }];
+  const rows = [{ data: '2026-10-01', selvatico_id: 1, recuperati: 2, persi: 1 }, { data: '2026-10-01', selvatico_id: null, recuperati: 0, persi: 0 }, { data: '2027-03-01', selvatico_id: 1, recuperati: 1, persi: 0 }];
+  const s = { data_inizio: '2026-09-01', data_fine: '2027-01-31' };
+  const cases = {
+    'giorni distinti': stats(rows, sp).days === 2,
+    'capi per selvatico': stats(rows, sp).species[0].rec === 3,
+    'capi persi': stats(rows, sp).species[0].persi === 1,
+    'filtro annata': inSeason(rows, s).length === 2,
+    'estremi inclusi': inSeason([{ data: '2026-09-01' }, { data: '2027-01-31' }], s).length === 2,
+    'capi senza selvatico': !!validate('giornate', { data: '2026-10-01', selvatico_id: null, persi: 1 }).selvatico_id,
+    'qta zero rifiutata': !!validate('acquisti', { qta: 0 }).qta,
+    'date annata invertite': !!validate('annate', { descrizione: 'x', data_inizio: '2027-01-01', data_fine: '2026-01-01' }).data_fine
+  };
+  $('view').replaceChildren(h('h2', {}, 'Test'), h('ul', {}, Object.entries(cases).map(([n, ok]) => h('li', { class: 'plain' }, n, h('b', {}, ok ? 'OK' : 'FALLITO')))));
+}
+
+/* ---- avvio ---- */
+const setTheme = t => document.documentElement.dataset.theme = t;
+let storedTheme;
+try { storedTheme = localStorage.getItem('theme'); } catch {}
+setTheme(storedTheme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('theme').onclick = () => {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  setTheme(t); try { localStorage.setItem('theme', t); } catch {}
+};
+
+if (new URLSearchParams(location.search).has('test')) runTests();
+else if (!window.supabase) $('status').textContent = 'Impossibile caricare supabase-js. Controlla la rete e ricarica la pagina.';
+else if (!SUPABASE_URL || !SUPABASE_ANON_KEY) $('status').textContent = 'Inserisci SUPABASE_URL e SUPABASE_ANON_KEY in index.html.';
+else {
+  sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { fetch: (url, o) => fetch(url, { ...o, signal: AbortSignal.timeout(15000) }) }
+  });
+  $('season').onchange = e => { seasonId = Number(e.target.value); render(); };
+  $('logout').onclick = async () => {
+    const { error } = await sb.auth.signOut({ scope: 'local' });
+    if (error) $('status').textContent = errText(error);
+  };
+  sb.auth.onAuthStateChange((event, session) => {
+    const id = session?.user.id ?? null;
+    if (id === userId && event !== 'INITIAL_SESSION') return; // evita ricarichi al refresh token
+    userId = id;
+    // setTimeout: chiamare Supabase dentro il callback causa deadlock
+    setTimeout(() => {
+      if (!id) { db = { giornate: [], acquisti: [], selvatici: [], annate: [] }; seasonId = null; return showLogin(); }
+      $('nav').hidden = $('season').hidden = $('logout').hidden = false;
+      load();
+    });
+  });
+}
+</script>
+</body>
+</html>
