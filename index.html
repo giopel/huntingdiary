@@ -36,6 +36,7 @@ li.plain{grid-template-columns:1fr auto}
 .actions{display:flex;gap:.5rem;justify-content:end}
 li .actions button{min-height:2.75rem;font-size:.85rem;border:0;text-decoration:underline;background:none}
 label{display:grid;gap:.25rem;margin-bottom:.75rem;font-weight:600}
+[hidden]{display:none!important}
 [aria-invalid=true]{border:2px solid var(--err)}
 .error{color:var(--err);font-weight:600}
 dialog{background:var(--bg);color:var(--ink);border:0;border-radius:18px 18px 0 0;width:100%;max-width:none;margin:auto 0 0}
@@ -106,9 +107,12 @@ const stats = (rows, species) => {
     })).sort((a, b) => b.rec - a.rec || a.nome.localeCompare(b.nome))
   };
 };
-const validate = (table, v) => {
+// Acquisti di cartucce precedenti (solo descrizione): modificabili senza compilare i nuovi campi
+const isLegacy = (v, row) => isAmmo(v) && !!row && isAmmo(row) && !row.marca && AMMO.every(k => v[k] == null);
+const validate = (table, v, row) => {
   const e = {};
   for (const f of ENTITIES[table].fields) {
+    if (f.when && (!f.when(v) || (AMMO.includes(f.k) && isLegacy(v, row)))) continue;
     const x = v[f.k];
     if (f.required && (x == null || x === '')) e[f.k] = `Compila il campo "${f.label}".`;
     else if (f.type === 'number' && x != null && (!Number.isFinite(x) || x < f.min || (f.step === 1 && !Number.isInteger(x))))
@@ -121,6 +125,8 @@ const validate = (table, v) => {
 
 /* ---- definizione entità ---- */
 const F = (k, label, type = 'text', extra = {}) => ({ k, label, type, required: true, ...extra });
+const isAmmo = v => v.tipologia === 'cartucce';
+const AMMO = ['marca', 'modello', 'piombo', 'grammatura'];
 const ENTITIES = {
   giornate: { title: 'Diario', add: 'Aggiungi giornata', empty: 'Nessuna giornata in questa annata.',
     fields: [F('data', 'Data', 'date'), F('selvatico_id', 'Selvatico', 'species', { required: false }),
@@ -128,8 +134,10 @@ const ENTITIES = {
     main: r => r.selvatico_id ? `${db.selvatici.find(s => s.id === r.selvatico_id)?.nome ?? '?'}: ${r.recuperati} recuperati, ${r.persi} persi` : 'Uscita a vuoto',
     sub: r => r.note },
   acquisti: { title: 'Acquisti', add: 'Aggiungi acquisto', empty: 'Nessun acquisto in questa annata.',
-    fields: [F('data', 'Data', 'date'), F('negozio', 'Negozio'), F('descrizione', 'Descrizione'),
-      F('tipologia', 'Tipologia', 'select', { options: ['cartucce', 'abbigliamento', 'accessori'] }),
+    fields: [F('data', 'Data', 'date'), F('negozio', 'Negozio'), F('tipologia', 'Tipologia', 'select', { options: ['cartucce', 'abbigliamento', 'accessori'] }),
+      F('descrizione', 'Descrizione', 'text', { when: v => v.tipologia !== 'cartucce' }),
+      F('marca', 'Marca', 'text', { when: isAmmo }), F('modello', 'Modello', 'text', { when: isAmmo }),
+      F('piombo', 'Piombo', 'text', { when: isAmmo }), F('grammatura', 'Grammatura (g)', 'number', { when: isAmmo, min: 1, step: 0.1 }),
       F('qta', 'Quantità', 'number', { min: 1, step: 1, value: 1 }), F('costo', 'Costo totale (€)', 'number', { min: 0, step: 0.01 })],
     main: r => `${r.descrizione}: ${euro(r.costo)}`,
     sub: r => `${r.negozio}, ${r.tipologia}, quantità ${r.qta}, unitario ${euro(r.costo / r.qta)}` },
@@ -263,6 +271,33 @@ function openForm(table, row) {
     sync();
     fields.splice(-1, 0, h('label', {}, 'Prezzo unitario (€)', unit));
   }
+  if (table === 'acquisti') {
+    const toggle = () => ent.fields.filter(x => x.when).forEach(x =>
+      inputs[x.k].parentElement.hidden = !x.when({ tipologia: inputs.tipologia.value }));
+    inputs.tipologia.onchange = toggle;
+    toggle();
+    // datalist: propone i valori già usati, ma lascia scriverne di nuovi
+    const suggest = (k, rows = db.acquisti) => {
+      const list = h('datalist', { id: `list-${k}` });
+      const fill = src => list.replaceChildren(...[...new Set(src.map(r => r[k]))]
+        .filter(n => n && n !== 'Non indicato').sort((x, y) => x.localeCompare(y)).map(n => h('option', { value: n })));
+      inputs[k].setAttribute('list', list.id);
+      inputs[k].setAttribute('autocomplete', 'off');
+      fields.push(list);
+      fill(rows);
+      return fill;
+    };
+    suggest('negozio'); suggest('marca');
+    const fillModels = suggest('modello');
+    // i modelli proposti sono quelli della marca scelta (tutti se la marca è nuova o vuota)
+    const byBrand = () => {
+      const brand = inputs.marca.value.trim().toLowerCase();
+      const same = db.acquisti.filter(r => r.marca?.toLowerCase() === brand);
+      fillModels(same.length ? same : db.acquisti);
+    };
+    inputs.marca.oninput = byBrand;
+    byBrand();
+  }
   const err = h('p', { class: 'error', role: 'alert' });
   const save = h('button', { class: 'primary' }, 'Salva');
   const form = h('form', { novalidate: true },
@@ -276,8 +311,13 @@ function openForm(table, row) {
       v[f.k] = s === '' ? null : f.type === 'number' || f.type === 'species' ? Number(s) : s;
       inputs[f.k].removeAttribute('aria-invalid');
     }
-    const errors = validate(table, v), [bad] = Object.keys(errors);
+    const errors = validate(table, v, row), [bad] = Object.keys(errors);
     if (bad) { err.textContent = errors[bad]; inputs[bad].setAttribute('aria-invalid', 'true'); inputs[bad].focus(); return; }
+    if (table === 'acquisti') {
+      if (!isAmmo(v)) AMMO.forEach(k => v[k] = null);
+      else v.descrizione = isLegacy(v, row) ? row.descrizione
+        : `${v.marca} ${v.modello}, piombo ${v.piombo}, ${v.grammatura.toLocaleString('it-IT')} g`;
+    }
     save.disabled = true; save.textContent = 'Salvataggio…'; err.textContent = '';
     try {
       const q = row ? sb.from(table).update(v).eq('id', row.id) : sb.from(table).insert(v);
