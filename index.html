@@ -45,6 +45,7 @@ dialog::backdrop{background:#000a}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:right;padding:.75rem .25rem;border-bottom:1px solid var(--line)}
 th:first-child{text-align:left}
+.clickable{cursor:pointer}
 button.link{border:0;background:none;padding:0;text-decoration:underline;font-weight:700;text-align:left}
 tfoot{font-weight:700}
 dialog .actions{margin-top:1rem}
@@ -209,7 +210,7 @@ function renderDash(season) {
     h('h2', {}, 'Totali per selvatico'),
     s.species.length
       ? h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(x) }, x.nome)), h('td', {}, String(x.rec)), h('td', {}, String(x.persi)), h('td', {}, String(x.giorni))))))
+          h('tbody', {}, s.species.map(x => h('tr', { class: 'clickable', onclick: () => showSpecies(x) }, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog' }, x.nome)), h('td', {}, String(x.rec)), h('td', {}, String(x.persi)), h('td', {}, String(x.giorni))))))
       : h('p', { class: 'muted' }, 'Ancora nessun selvatico registrato in questa annata.'));
 }
 
@@ -227,7 +228,7 @@ function showSpecies({ id, nome }) {
   const dlg = $('dlg');
   dlg.replaceChildren(
     h('h2', { id: 'dlgTitle' }, nome),
-    h('table', {},
+    !rows.length ? h('p', { class: 'muted' }, 'Nessuna giornata registrata per questo selvatico.') : h('table', {},
       h('thead', {}, h('tr', {}, ['Annata', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, perSeason.filter(([, list]) => list.length).map(([label, list]) => line(label, list))),
       h('tfoot', {}, line('Totale', rows))),
@@ -245,9 +246,11 @@ function renderList(table, season) {
     h('h2', {}, ent.title),
     h('button', { class: 'primary', onclick: () => openForm(table) }, ent.add),
     table === 'acquisti' && rows.length ? h('p', {}, `Spesa: ${euro(rows.reduce((t, r) => t + Math.round(r.costo * 100), 0) / 100)}`) : '',
-    rows.length ? h('ul', {}, rows.map(r => h('li', { class: !dated && 'plain' },
+    rows.length ? h('ul', {}, rows.map(r => h('li', { class: table === 'selvatici' ? 'plain clickable' : !dated && 'plain',
+        onclick: table === 'selvatici' && (e => { if (!e.target.closest('.actions')) showSpecies(r); }) },
       dated && h('div', { class: 'date num' }, h('b', {}, r.data.slice(8)), h('span', {}, `${r.data.slice(5, 7)}/${r.data.slice(2, 4)}`)),
-      h('div', {}, h('strong', {}, ent.main(r)), h('div', { class: 'muted' }, ent.sub?.(r) || '')),
+      h('div', {}, table === 'selvatici'
+        ? h('button', { class: 'link', 'aria-haspopup': 'dialog' }, r.nome) : h('strong', {}, ent.main(r)), h('div', { class: 'muted' }, ent.sub?.(r) || '')),
       h('div', { class: 'actions' },
         h('button', { onclick: () => openForm(table, r), 'aria-label': `Modifica ${ent.main(r)}` }, 'Modifica'),
         h('button', { onclick: e => remove(table, r, e.target), 'aria-label': `Elimina ${ent.main(r)}` }, 'Elimina')))))
