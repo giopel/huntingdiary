@@ -132,7 +132,7 @@ const ENTITIES = {
       F('tipologia', 'Tipologia', 'select', { options: ['cartucce', 'abbigliamento', 'accessori'] }),
       F('qta', 'Quantità', 'number', { min: 1, step: 1, value: 1 }), F('costo', 'Costo totale (€)', 'number', { min: 0, step: 0.01 })],
     main: r => `${r.descrizione}: ${euro(r.costo)}`,
-    sub: r => `${r.negozio}, ${r.tipologia}, quantità ${r.qta}` },
+    sub: r => `${r.negozio}, ${r.tipologia}, quantità ${r.qta}, unitario ${euro(r.costo / r.qta)}` },
   selvatici: { title: 'Selvatici', add: 'Aggiungi selvatico', empty: 'Aggiungi il primo selvatico per poterlo scegliere nel diario.',
     fields: [F('nome', 'Nome')], main: r => r.nome },
   annate: { title: 'Annate', add: 'Aggiungi annata', empty: 'Crea un’annata per filtrare diario e dashboard.',
@@ -246,6 +246,23 @@ function openForm(table, row) {
     inputs[f.k] = el;
     return h('label', {}, f.label, el);
   });
+  if (table === 'acquisti') {
+    // Prezzo unitario calcolato, non salvato: il database conserva solo quantità e totale
+    const { qta, costo } = inputs;
+    const unit = h('input', { type: 'number', min: 0, step: 0.01, inputmode: 'decimal' });
+    let fromUnit = false;
+    const sync = () => {
+      const q = Number(qta.value);
+      if (!(q > 0)) return;
+      if (fromUnit) costo.value = unit.value === '' ? '' : (Math.round(unit.value * q * 100) / 100).toFixed(2);
+      else unit.value = costo.value === '' ? '' : (costo.value / q).toFixed(2);
+    };
+    unit.oninput = () => { fromUnit = true; sync(); };
+    costo.oninput = () => { fromUnit = false; sync(); };
+    qta.oninput = sync;
+    sync();
+    fields.splice(-1, 0, h('label', {}, 'Prezzo unitario (€)', unit));
+  }
   const err = h('p', { class: 'error', role: 'alert' });
   const save = h('button', { class: 'primary' }, 'Salva');
   const form = h('form', { novalidate: true },
