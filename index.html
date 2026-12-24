@@ -46,6 +46,7 @@ table{width:100%;border-collapse:collapse}
 th,td{text-align:right;padding:.75rem .25rem;border-bottom:1px solid var(--line)}
 th:first-child{text-align:left}
 .clickable{cursor:pointer}
+td button.link{min-width:2.75rem;text-align:right}
 button.link{border:0;background:none;padding:0;text-decoration:underline;font-weight:700;text-align:left}
 tfoot{font-weight:700}
 dialog .actions{margin-top:1rem}
@@ -210,30 +211,65 @@ function renderDash(season) {
     h('h2', {}, 'Totali per selvatico'),
     s.species.length
       ? h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, s.species.map(x => h('tr', { class: 'clickable', onclick: () => showSpecies(x) }, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog' }, x.nome)), h('td', {}, String(x.rec)), h('td', {}, String(x.persi)), h('td', {}, String(x.giorni))))))
+          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(x) }, x.nome)), h('td', {}, countBtn(x.rec, 'recuperati', () => showDays(x, 'recuperati', season?.id ?? 0))),
+            h('td', {}, countBtn(x.persi, 'persi', () => showDays(x, 'persi', season?.id ?? 0))), h('td', {}, String(x.giorni))))))
       : h('p', { class: 'muted' }, 'Ancora nessun selvatico registrato in questa annata.'));
 }
 
-// Dettaglio su tutte le annate, indipendente dal filtro in testata
-function showSpecies({ id, nome }) {
-  const rows = db.giornate.filter(r => r.selvatico_id === id);
-  const perSeason = [...db.annate].sort((a, b) => b.data_inizio.localeCompare(a.data_inizio))
-    .map(a => [a.descrizione, inSeason(rows, a)]);
-  const outside = rows.filter(r => !db.annate.some(a => inSeason([r], a).length));
-  if (outside.length) perSeason.push(['Fuori annata', outside]);
-  const line = (label, list) => {
-    const x = stats(list, db.selvatici).species[0];
-    return h('tr', {}, h('th', { scope: 'row' }, label), [x.rec, x.persi, x.giorni].map(n => h('td', {}, String(n))));
-  };
+// Righe raggruppate per annata (solo i gruppi non vuoti), dalla più recente
+const seasonGroups = rows => {
+  const groups = [...db.annate].sort((a, b) => b.data_inizio.localeCompare(a.data_inizio))
+    .map(a => [a.descrizione, inSeason(rows, a), a.id]);
+  groups.push(['Fuori annata', rows.filter(r => !db.annate.some(a => inSeason([r], a).length)), -1]);
+  return groups.filter(([, list]) => list.length);
+};
+const countBtn = (n, label, onclick) => n
+  ? h('button', { type: 'button', class: 'link', 'aria-label': `${n} ${label}: elenco giornate`, onclick }, String(n)) : '0';
+
+// Scelta dell'annata nel dettaglio (0 = tutte)
+function seasonPicker(groups, sid, onPick) {
+  const sel = h('select', { id: 'detSeason' }, h('option', { value: 0 }, 'Tutte le annate'),
+    groups.map(([label, , id]) => h('option', { value: id }, label)));
+  sel.value = sid;
+  sel.onchange = () => { onPick(Number(sel.value)); $('detSeason').focus(); };
+  return h('label', {}, 'Annata', sel);
+}
+
+function openDetail(title, body, back) {
   const dlg = $('dlg');
-  dlg.replaceChildren(
-    h('h2', { id: 'dlgTitle' }, nome),
-    !rows.length ? h('p', { class: 'muted' }, 'Nessuna giornata registrata per questo selvatico.') : h('table', {},
-      h('thead', {}, h('tr', {}, ['Annata', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, perSeason.filter(([, list]) => list.length).map(([label, list]) => line(label, list))),
-      h('tfoot', {}, line('Totale', rows))),
-    h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Chiudi')));
-  dlg.showModal();
+  dlg.replaceChildren(h('h2', { id: 'dlgTitle', tabindex: -1 }, title), body,
+    h('div', { class: 'actions' }, back && h('button', { type: 'button', onclick: back }, 'Indietro'),
+      h('button', { type: 'button', onclick: () => dlg.close() }, 'Chiudi')) );
+  if (!dlg.open) dlg.showModal();
+  $('dlgTitle').focus(); dlg.scrollTop = 0;
+}
+
+// Riepilogo per annata, indipendente dal filtro in testata
+function showSpecies(sp, sid = 0) {
+  const all = db.giornate.filter(r => r.selvatico_id === sp.id);
+  const groups = seasonGroups(all);
+  const shown = sid ? groups.filter(g => g[2] === sid) : groups;
+  const rows = shown.flatMap(g => g[1]);
+  const line = (label, list, id) => h('tr', {}, h('th', { scope: 'row' }, label),
+    ['recuperati', 'persi'].map(k => h('td', {}, countBtn(list.reduce((t, r) => t + r[k], 0), k,
+      () => showDays(sp, k, id, () => showSpecies(sp, sid))))),
+    h('td', {}, String(new Set(list.map(r => r.data)).size)));
+  openDetail(sp.nome, !all.length ? h('p', { class: 'muted' }, 'Nessuna giornata registrata per questo selvatico.') : h('div', {}, seasonPicker(groups, sid, id => showSpecies(sp, id)), h('table', {},
+    h('thead', {}, h('tr', {}, ['Annata', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
+    h('tbody', {}, shown.map(([label, list, id]) => line(label, list, id))),
+    !sid && h('tfoot', {}, line('Totale', rows, 0)))));
+}
+
+// Elenco delle giornate con almeno un capo recuperato (o perso)
+function showDays(sp, k, sid = 0, back) {
+  const groups = seasonGroups(db.giornate.filter(r => r.selvatico_id === sp.id && r[k] > 0));
+  const shown = sid ? groups.filter(g => g[2] === sid) : groups;
+  openDetail(`${sp.nome}: capi ${k}`, h('div', {}, seasonPicker(groups, sid, id => showDays(sp, k, id, back)), shown.map(([label, list]) => [
+    h('h3', {}, `${label}: ${list.reduce((t, r) => t + r[k], 0)}`),
+    h('ul', {}, [...list].sort((a, b) => b.data.localeCompare(a.data)).map(r => h('li', { class: 'plain' },
+      h('div', {}, h('strong', {}, fmtDate(r.data)), h('div', { class: 'muted' }, r.note || '')),
+      h('strong', {}, String(r[k])))))
+  ]).flat()), back);
 }
 
 function renderList(table, season) {
