@@ -5,69 +5,64 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HuntingDiary</title>
 <style>
-:root{--bg:#fff;--surface:#fff;--ink:#14201a;--muted:#52615a;--line:#d5ddd8;--band:#17301f;--blaze:#ff7a1a;--err:#a93c00;--focus:#b34700;color-scheme:light}
-:root[data-theme=dark]{--bg:#0f1713;--surface:#18231d;--ink:#edf3ef;--muted:#a3b3aa;--line:#2f4037;--band:#1d3b28;--err:#ff9a52;--focus:#ffb066;color-scheme:dark}
+:root{--bg:#eef1f4;--sf:#fff;--ink:#1b2733;--mut:#5d6975;--line:#d9dfe5;--ac:#2f5d8a;--acink:#fff;--err:#c62828;color-scheme:light}
+:root[data-theme=dark]{--bg:#12171c;--sf:#1b2229;--ink:#e6ebf0;--mut:#93a0ad;--line:#2b353f;--ac:#7fb0de;--acink:#0d1721;--err:#ff7b7b;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.45 system-ui,sans-serif;padding-bottom:5rem}
-h1,h2,.num{font-family:"Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;font-stretch:condensed}
-header{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:var(--band);color:#fff;padding:1rem max(1rem,calc(50% - 22rem))}
-h1{margin:0 auto 0 0;font-size:1.9rem}
-h2{font-size:1.6rem;margin:1.5rem 0 .75rem}
-main{max-width:46rem;margin:auto;padding:0 1rem 1rem}
-button,input,select,textarea{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.5rem .8rem;min-height:2.75rem}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'IBM Plex Sans',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,main{max-width:640px;margin:0 auto;padding:0 16px}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:16px;padding-bottom:12px}
+main{padding-bottom:140px}
+h1{margin:0 auto 0 0;font-size:1.5rem;font-weight:600;letter-spacing:-.01em}
+h2{font-size:1.2rem;font-weight:600;margin:16px 0 10px}
+h3{font-size:1rem;margin:16px 0 4px}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--sf);padding:10px;min-height:44px}
+button{cursor:pointer;border-radius:10px;padding:10px 16px}
 input,select,textarea{width:100%}
-header button,header select{background:var(--band);color:#fff;border-color:#ffffff66}
-header select{width:100%;font-weight:600}
-button{cursor:pointer}
-button.primary{background:var(--blaze);color:#1a1206;border-color:var(--blaze);font-weight:700}
-main>button.primary,form>button.primary{width:100%}
+dialog :is(input,select,textarea){background:var(--bg)}
+#theme,#logout{background:none;color:var(--mut)}
+button.primary{background:var(--ac);color:var(--acink);border-color:var(--ac);font-weight:600}
 button:disabled{opacity:.6;cursor:wait}
-:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-header :focus-visible{outline-color:#ffb066}
-nav{position:fixed;inset:auto 0 0;z-index:1;display:flex;background:var(--band);padding:.35rem .25rem}
-nav button{flex:1;min-width:0;border:0;padding:.25rem;font-size:.8rem}
-nav button[aria-current=page]{background:var(--blaze);color:#1a1206;font-weight:700}
-ul{list-style:none;padding:0;margin:1rem 0}
-li{display:grid;grid-template-columns:3.75rem 1fr;gap:.25rem .9rem;padding:.9rem 0;border-bottom:1px solid var(--line);align-items:center}
-li.plain{grid-template-columns:1fr auto}
-.date{grid-row:span 2;align-self:start;background:var(--band);color:#fff;border-radius:10px;text-align:center;padding:.35rem 0}
-.date b{display:block;font-size:1.7rem;line-height:1.1}
-.muted{color:var(--muted);overflow-wrap:anywhere}
-.actions{display:flex;gap:.5rem;justify-content:end}
-li .actions button{min-height:2.75rem;font-size:.85rem;border:0;text-decoration:underline;background:none}
-label{display:grid;gap:.25rem;margin-bottom:.75rem;font-weight:600}
-[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:1;display:flex;justify-content:center;background:var(--sf);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;max-width:128px;min-width:0;border:0;border-radius:0;background:none;color:var(--mut);padding:14px 0;font-size:.8rem;font-weight:500}
+nav button[aria-current=page]{color:var(--ac);box-shadow:inset 0 2px 0 var(--ac)}
+ul{list-style:none;padding:0;margin:0}
+li{display:grid;grid-template-columns:3.5rem 1fr;gap:4px 12px;background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:8px}
+li.plain{grid-template-columns:1fr auto;align-items:center}
+.date{grid-row:span 2;text-align:center;color:var(--mut);font-size:.8rem}
+.date b{display:block;font-size:1.75rem;line-height:1.1;color:var(--ink);font-weight:600}
+.muted{color:var(--mut);font-size:.9rem;overflow-wrap:anywhere}
+.actions{display:flex;gap:8px;justify-content:end}
+li .actions button{font-size:.85rem;color:var(--mut);background:none;padding:6px 12px}
+label{display:grid;gap:4px;margin-top:12px;font-size:.9rem;color:var(--mut)}
+label :is(input,select,textarea){font-size:1rem;color:var(--ink)}
 [aria-invalid=true]{border:2px solid var(--err)}
 .error{color:var(--err);font-weight:600}
-dialog{background:var(--bg);color:var(--ink);border:0;border-radius:18px 18px 0 0;width:100%;max-width:none;margin:auto 0 0}
-dialog::backdrop{background:#000a}
-.big{font-size:6rem;font-weight:700;line-height:1;background:var(--blaze);color:#1a1206;border-radius:14px;padding:1rem}
-table{width:100%;border-collapse:collapse}
-th,td{text-align:right;padding:.75rem .25rem;border-bottom:1px solid var(--line)}
-th:first-child{text-align:left}
-table{font-size:.9rem}
-th,td{vertical-align:baseline;font-variant-numeric:tabular-nums}
-table{table-layout:fixed}
-th:first-child{width:28%;overflow-wrap:anywhere}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--sf);color:var(--ink);width:min(520px,calc(100% - 24px));padding:20px}
+dialog::backdrop{background:#0008}
+dialog h2{margin:0 0 4px}
+dialog .actions{margin-top:20px}
+dialog .actions button{flex:1}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stat{background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:16px;color:var(--mut);font-size:.9rem}
+.stat b{display:block;font-size:2.25rem;font-weight:600;line-height:1.1;color:var(--ink)}
+.panel{background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:4px 12px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9rem}
+th,td{text-align:right;vertical-align:baseline;padding:12px 4px;border-bottom:1px solid var(--line)}
+tbody:last-child tr:last-child>*,tfoot tr>*{border-bottom:0}
+th:first-child{text-align:left;width:28%;overflow-wrap:anywhere}
 .days th:first-child{width:46%}
-thead th{font-size:.72rem;padding-inline:.1rem}
-button.link{border:0;background:none;min-height:0;padding:.6rem .5rem;margin:-.6rem -.5rem;text-decoration:underline;font-weight:700;text-align:left}
+thead th{font-size:.72rem;color:var(--mut);padding-inline:2px}
 tfoot{font-weight:700}
-dialog .actions{margin-top:1rem}
-@media(min-width:40rem){
-  body{padding-bottom:0}
-  header select{width:auto}
-  nav{position:static;width:100%;padding:0;gap:.25rem}
-  nav button{flex:0 0 auto;padding:.5rem 1rem;font-size:1rem}
-  main>button.primary{width:auto}
-  dialog{width:28rem;margin:auto;border-radius:18px}
-}
+button.link{border:0;background:none;min-height:0;padding:.6rem .5rem;margin:-.6rem -.5rem;color:var(--ac);text-decoration:underline;font-weight:600;text-align:left}
+button.fab{position:fixed;right:16px;bottom:calc(72px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;padding:0;border:0;font-size:1.75rem;font-weight:600;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:1}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <header>
   <h1>HuntingDiary</h1>
-  <button id="theme" type="button">Cambia tema</button>
+  <button id="theme" type="button" aria-label="Cambia tema">Tema</button>
   <button id="logout" type="button" hidden>Esci</button>
   <select id="season" aria-label="Annata venatoria" hidden></select>
   <nav id="nav" aria-label="Sezioni" hidden></nav>
@@ -211,12 +206,15 @@ function render() {
 function renderDash(season) {
   const s = stats(inSeason(db.giornate, season), db.selvatici);
   $('view').replaceChildren(
-    h('h2', {}, 'Giorni di caccia'), h('div', { class: 'num big' }, String(s.days)),
+    h('button', { type: 'button', class: 'primary fab', 'aria-label': ENTITIES.giornate.add, title: ENTITIES.giornate.add, onclick: () => openForm('giornate') }, '+'),
+    h('div', { class: 'stats' }, [['giorni di caccia', s.days], ['capi totali', s.species.reduce((t, x) => t + x.rec + x.persi, 0)],
+      ['recuperati', s.species.reduce((t, x) => t + x.rec, 0)], ['persi', s.species.reduce((t, x) => t + x.persi, 0)]]
+      .map(([label, n]) => h('div', { class: 'stat' }, h('b', {}, String(n)), label))),
     h('h2', {}, 'Totali per selvatico'),
     s.species.length
-      ? h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Totale', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
+      ? h('div', { class: 'panel' }, h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Totale', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
           h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(x) }, x.nome)), h('td', {}, String(x.rec)),
-            h('td', {}, String(x.persi)), h('td', {}, countBtn(x.rec + x.persi, 'capi', () => showDays(x, season?.id ?? 0))), h('td', {}, String(x.giorni))))))
+            h('td', {}, String(x.persi)), h('td', {}, countBtn(x.rec + x.persi, 'capi', () => showDays(x, season?.id ?? 0))), h('td', {}, String(x.giorni)))))))
       : h('p', { class: 'muted' }, 'Ancora nessun selvatico registrato in questa annata.'));
 }
 
@@ -292,7 +290,7 @@ function renderList(table, season) {
   rows = [...rows].sort((a, b) => table === 'selvatici' ? a[key].localeCompare(b[key]) : b[key].localeCompare(a[key]) || b.id - a.id);
   $('view').replaceChildren(
     h('h2', {}, ent.title),
-    h('button', { class: 'primary', onclick: () => openForm(table) }, ent.add),
+    h('button', { type: 'button', class: 'primary fab', 'aria-label': ent.add, title: ent.add, onclick: () => openForm(table) }, '+'),
     table === 'acquisti' && rows.length ? h('p', {}, `Spesa: ${euro(rows.reduce((t, r) => t + Math.round(r.costo * 100), 0) / 100)}`) : '',
     rows.length ? h('ul', {}, rows.map(r => h('li', { class: !dated && 'plain', },
       dated && h('div', { class: 'date num' }, h('b', {}, r.data.slice(8)), h('span', {}, `${r.data.slice(5, 7)}/${r.data.slice(2, 4)}`)),
