@@ -45,9 +45,13 @@ dialog::backdrop{background:#000a}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:right;padding:.75rem .25rem;border-bottom:1px solid var(--line)}
 th:first-child{text-align:left}
-.clickable{cursor:pointer}
-td button.link{min-width:2.75rem;text-align:right}
-button.link{border:0;background:none;padding:0;text-decoration:underline;font-weight:700;text-align:left}
+table{font-size:.9rem}
+th,td{vertical-align:baseline;font-variant-numeric:tabular-nums}
+table{table-layout:fixed}
+th:first-child{width:28%;overflow-wrap:anywhere}
+.days th:first-child{width:46%}
+thead th{font-size:.72rem;padding-inline:.1rem}
+button.link{border:0;background:none;min-height:0;padding:.6rem .5rem;margin:-.6rem -.5rem;text-decoration:underline;font-weight:700;text-align:left}
 tfoot{font-weight:700}
 dialog .actions{margin-top:1rem}
 @media(min-width:40rem){
@@ -210,9 +214,9 @@ function renderDash(season) {
     h('h2', {}, 'Giorni di caccia'), h('div', { class: 'num big' }, String(s.days)),
     h('h2', {}, 'Totali per selvatico'),
     s.species.length
-      ? h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(x) }, x.nome)), h('td', {}, countBtn(x.rec, 'recuperati', () => showDays(x, 'recuperati', season?.id ?? 0))),
-            h('td', {}, countBtn(x.persi, 'persi', () => showDays(x, 'persi', season?.id ?? 0))), h('td', {}, String(x.giorni))))))
+      ? h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Totale', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
+          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(x) }, x.nome)), h('td', {}, String(x.rec)),
+            h('td', {}, String(x.persi)), h('td', {}, countBtn(x.rec + x.persi, 'capi', () => showDays(x, season?.id ?? 0))), h('td', {}, String(x.giorni))))))
       : h('p', { class: 'muted' }, 'Ancora nessun selvatico registrato in questa annata.'));
 }
 
@@ -251,24 +255,32 @@ function showSpecies(sp, sid = 0) {
   const shown = sid ? groups.filter(g => g[2] === sid) : groups;
   const rows = shown.flatMap(g => g[1]);
   const line = (label, list, id) => h('tr', {}, h('th', { scope: 'row' }, label),
-    ['recuperati', 'persi'].map(k => h('td', {}, countBtn(list.reduce((t, r) => t + r[k], 0), k,
-      () => showDays(sp, k, id, () => showSpecies(sp, sid))))),
+    ['recuperati', 'persi'].map(k => h('td', {}, String(list.reduce((t, r) => t + r[k], 0)))),
+    h('td', {}, countBtn(list.reduce((t, r) => t + r.recuperati + r.persi, 0), 'capi', () => showDays(sp, id, () => showSpecies(sp, sid)))),
     h('td', {}, String(new Set(list.map(r => r.data)).size)));
   openDetail(sp.nome, !all.length ? h('p', { class: 'muted' }, 'Nessuna giornata registrata per questo selvatico.') : h('div', {}, seasonPicker(groups, sid, id => showSpecies(sp, id)), h('table', {},
-    h('thead', {}, h('tr', {}, ['Annata', 'Recuperati', 'Persi', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
+    h('thead', {}, h('tr', {}, ['Annata', 'Recuperati', 'Persi', 'Totale', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
     h('tbody', {}, shown.map(([label, list, id]) => line(label, list, id))),
-    !sid && h('tfoot', {}, line('Totale', rows, 0)))));
+    h('tfoot', {}, line('Totale', rows, sid)))));
 }
 
 // Elenco delle giornate con almeno un capo recuperato (o perso)
-function showDays(sp, k, sid = 0, back) {
-  const groups = seasonGroups(db.giornate.filter(r => r.selvatico_id === sp.id && r[k] > 0));
+function showDays(sp, sid = 0, back) {
+  const groups = seasonGroups(db.giornate.filter(r => r.selvatico_id === sp.id && r.recuperati + r.persi > 0));
   const shown = sid ? groups.filter(g => g[2] === sid) : groups;
-  openDetail(`${sp.nome}: capi ${k}`, h('div', {}, seasonPicker(groups, sid, id => showDays(sp, k, id, back)), shown.map(([label, list]) => [
-    h('h3', {}, `${label}: ${list.reduce((t, r) => t + r[k], 0)}`),
-    h('ul', {}, [...list].sort((a, b) => b.data.localeCompare(a.data)).map(r => h('li', { class: 'plain' },
-      h('div', {}, h('strong', {}, fmtDate(r.data)), h('div', { class: 'muted' }, r.note || '')),
-      h('strong', {}, String(r[k])))))
+  const season = db.annate.find(a => a.id === sid);
+  let all = db.giornate.filter(r => r.selvatico_id === sp.id);
+  if (season) all = inSeason(all, season);
+  else if (sid === -1) all = all.filter(r => !db.annate.some(a => inSeason([r], a).length));
+  const sum = key => all.reduce((t, r) => t + r[key], 0);
+  openDetail(`${sp.nome}: giornate`, h('div', {}, seasonPicker(groups, sid, id => showDays(sp, id, back)),
+    h('p', {}, h('strong', {}, `Totale recuperati: ${sum('recuperati')}, persi: ${sum('persi')}, totale: ${sum('recuperati') + sum('persi')}`)), shown.map(([label, list]) => [
+    h('h3', {}, label),
+    h('table', { class: 'days' },
+      h('thead', {}, h('tr', {}, ['Data', 'Recuperati', 'Persi', 'Totale'].map(t => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, [...list].sort((a, b) => b.data.localeCompare(a.data)).map(r => h('tr', {},
+        h('th', { scope: 'row' }, fmtDate(r.data), h('div', { class: 'muted' }, r.note || '')),
+        [r.recuperati, r.persi, r.recuperati + r.persi].map(n => h('td', {}, String(n)))))))
   ]).flat()), back);
 }
 
@@ -282,11 +294,10 @@ function renderList(table, season) {
     h('h2', {}, ent.title),
     h('button', { class: 'primary', onclick: () => openForm(table) }, ent.add),
     table === 'acquisti' && rows.length ? h('p', {}, `Spesa: ${euro(rows.reduce((t, r) => t + Math.round(r.costo * 100), 0) / 100)}`) : '',
-    rows.length ? h('ul', {}, rows.map(r => h('li', { class: table === 'selvatici' ? 'plain clickable' : !dated && 'plain',
-        onclick: table === 'selvatici' && (e => { if (!e.target.closest('.actions')) showSpecies(r); }) },
+    rows.length ? h('ul', {}, rows.map(r => h('li', { class: !dated && 'plain', },
       dated && h('div', { class: 'date num' }, h('b', {}, r.data.slice(8)), h('span', {}, `${r.data.slice(5, 7)}/${r.data.slice(2, 4)}`)),
       h('div', {}, table === 'selvatici'
-        ? h('button', { class: 'link', 'aria-haspopup': 'dialog' }, r.nome) : h('strong', {}, ent.main(r)), h('div', { class: 'muted' }, ent.sub?.(r) || '')),
+        ? h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(r) }, r.nome) : h('strong', {}, ent.main(r)), h('div', { class: 'muted' }, ent.sub?.(r) || '')),
       h('div', { class: 'actions' },
         h('button', { onclick: () => openForm(table, r), 'aria-label': `Modifica ${ent.main(r)}` }, 'Modifica'),
         h('button', { onclick: e => remove(table, r, e.target), 'aria-label': `Elimina ${ent.main(r)}` }, 'Elimina')))))
