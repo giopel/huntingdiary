@@ -56,6 +56,11 @@ thead th{font-size:.72rem;color:var(--mut);padding-inline:2px}
 tfoot{font-weight:700}
 button.link{border:0;background:none;min-height:0;padding:.6rem .5rem;margin:-.6rem -.5rem;color:var(--ac);text-decoration:underline;font-weight:600;text-align:left}
 button.fab{position:fixed;right:16px;bottom:calc(72px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;padding:0;border:0;font-size:1.75rem;font-weight:600;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:1}
+.auth{max-width:380px;margin:8vh auto 0;background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:16px}
+.auth h2{margin:0 0 4px}
+.auth input{background:var(--bg)}
+.auth>button.primary{width:100%;margin-top:20px}
+.forgot{display:block;margin:8px auto 0;width:fit-content;background:none;border:0;min-height:44px;padding:10px 8px;color:var(--mut);font-size:.85rem;text-decoration:underline}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -164,7 +169,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 const NEON_AUTH_URL = 'https://ep-odd-cloud-bhb79vg5.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth';
 const NEON_DATA_URL = 'https://ep-odd-cloud-bhb79vg5.apirest.c-10.eu-central-1.aws.neon.tech/neondb/rest/v1';
 
-const APP_VERSION = '1.1.0'; // aggiorna a ogni modifica
+const APP_VERSION = '1.2.0'; // aggiorna a ogni modifica
 const $ = id => document.getElementById(id);
 $('version').textContent = `v${APP_VERSION}`;
 // Solo textContent/append: nessun innerHTML con dati utente (XSS)
@@ -496,10 +501,11 @@ function showLogin() {
   $('nav').hidden = $('season').hidden = $('logout').hidden = true;
   $('dlg').close(); $('status').textContent = '';
   const email = h('input', { type: 'email', autocomplete: 'username', required: true });
+  try { email.value = localStorage.getItem('hd-user') || ''; } catch {}
   const pwd = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const err = h('p', { class: 'error', role: 'alert' });
   const btn = h('button', { class: 'primary' }, 'Accedi');
-  const forgot = h('button', { type: 'button', onclick: async () => {
+  const forgot = h('button', { type: 'button', class: 'forgot', onclick: async () => {
     if (!email.value.trim() || !email.checkValidity()) { err.textContent = 'Scrivi la tua email, poi premi "Password dimenticata?".'; email.focus(); return; }
     forgot.disabled = true; err.textContent = '';
     try {
@@ -511,12 +517,13 @@ function showLogin() {
   const q = new URLSearchParams(location.search);
   if (q.get('reset') === 'ok') $('status').textContent = 'Password aggiornata: ora puoi accedere.';
   if (q.get('error')) $('status').textContent = 'Link scaduto o non valido. Richiedine uno nuovo.';
-  $('view').replaceChildren(h('form', { onsubmit: async ev => {
+  $('view').replaceChildren(h('form', { class: 'auth', onsubmit: async ev => {
     ev.preventDefault();
     btn.disabled = true; err.textContent = '';
+    try { localStorage.setItem('hd-user', email.value.trim()); } catch {}
     const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pwd.value });
     if (error) { err.textContent = error.code === 'invalid_credentials' ? 'Email o password errate.' : errText(error); btn.disabled = false; }
-  } }, h('h2', {}, 'Accedi'), h('label', {}, 'Email', email), h('label', {}, 'Password', pwd), err, h('div', { class: 'actions' }, forgot, btn)));
+  } }, h('h2', {}, 'Accedi'), h('label', {}, 'Email', email), h('label', {}, 'Password (almeno 8 caratteri)', pwd), err, btn, forgot));
 }
 
 // Si arriva qui dal link ricevuto per email (?token=...)
@@ -525,7 +532,7 @@ function showReset(token) {
   const again = h('input', { type: 'password', autocomplete: 'new-password' });
   const err = h('p', { class: 'error', role: 'alert' });
   const btn = h('button', { class: 'primary' }, 'Salva password');
-  $('view').replaceChildren(h('form', { novalidate: true, onsubmit: async ev => {
+  $('view').replaceChildren(h('form', { class: 'auth', novalidate: true, onsubmit: async ev => {
     ev.preventDefault();
     if (pwd.value.length < 8) { err.textContent = 'La password deve avere almeno 8 caratteri.'; return pwd.focus(); }
     if (pwd.value !== again.value) { err.textContent = 'Le due password non coincidono.'; return again.focus(); }
@@ -538,8 +545,8 @@ function showReset(token) {
       err.textContent = /token/i.test(`${e.code} ${e.message}`) ? 'Link scaduto o già usato. Richiedine uno nuovo.' : errText(e);
       btn.disabled = false;
     }
-  } }, h('h2', {}, 'Nuova password'), h('label', {}, 'Password', pwd), h('label', {}, 'Ripeti la password', again), err,
-    h('div', { class: 'actions' }, h('a', { href: location.pathname }, 'Torna all’accesso'), btn)));
+  } }, h('h2', {}, 'Nuova password'), h('label', {}, 'Nuova password (almeno 8 caratteri)', pwd), h('label', {}, 'Ripeti password', again), err,
+    btn, h('a', { class: 'forgot', href: location.pathname }, 'Torna all’accesso')));
 }
 
 /* ---- test (?test) ---- */
