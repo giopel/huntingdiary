@@ -169,7 +169,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 const NEON_AUTH_URL = 'https://ep-odd-cloud-bhb79vg5.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth';
 const NEON_DATA_URL = 'https://ep-odd-cloud-bhb79vg5.apirest.c-10.eu-central-1.aws.neon.tech/neondb/rest/v1';
 
-const APP_VERSION = '1.2.0'; // aggiorna a ogni modifica
+const APP_VERSION = '1.2.1'; // aggiorna a ogni modifica
 const $ = id => document.getElementById(id);
 $('version').textContent = `v${APP_VERSION}`;
 // Solo textContent/append: nessun innerHTML con dati utente (XSS)
@@ -522,7 +522,9 @@ function showLogin() {
     btn.disabled = true; err.textContent = '';
     try { localStorage.setItem('hd-user', email.value.trim()); } catch {}
     const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pwd.value });
-    if (error) { err.textContent = error.code === 'invalid_credentials' ? 'Email o password errate.' : errText(error); btn.disabled = false; }
+    if (error) { err.textContent = error.code === 'invalid_credentials' ? 'Email o password errate.' : errText(error); btn.disabled = false; return; }
+    try { sessionStorage.setItem('hd-login', '1'); } catch {}
+    location.replace(location.pathname);
   } }, h('h2', {}, 'Accedi'), h('label', {}, 'Email', email), h('label', {}, 'Password (almeno 8 caratteri)', pwd), err, btn, forgot));
 }
 
@@ -584,6 +586,7 @@ else {
   $('logout').onclick = async () => {
     const { error } = await sb.auth.signOut();
     if (error) $('status').textContent = errText(error);
+    else location.replace(location.pathname);
   };
   const params = new URLSearchParams(location.search);
   if (params.has('token')) showReset(params.get('token'));
@@ -593,7 +596,13 @@ else {
     userId = id;
     // setTimeout: le query partono fuori dal callback di autenticazione
     setTimeout(() => {
-      if (!id) { db = { giornate: [], acquisti: [], selvatici: [], annate: [] }; seasonId = null; return showLogin(); }
+      let justLogged;
+      try { justLogged = sessionStorage.getItem('hd-login'); sessionStorage.removeItem('hd-login'); } catch {}
+      if (!id) {
+        db = { giornate: [], acquisti: [], selvatici: [], annate: [] }; seasonId = null; showLogin();
+        if (justLogged) $('status').textContent = 'Il browser ha bloccato il cookie di sessione: consenti i cookie per questo sito e riprova.';
+        return;
+      }
       $('nav').hidden = $('season').hidden = $('logout').hidden = false;
       load();
     });
