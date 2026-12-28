@@ -19,7 +19,7 @@ button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--l
 button{cursor:pointer;border-radius:10px;padding:10px 16px}
 input,select,textarea{width:100%}
 dialog :is(input,select,textarea){background:var(--bg)}
-#theme,#logout{background:none;color:var(--mut)}
+#theme,#settings,#logout{background:none;color:var(--mut)}
 button.primary{background:var(--ac);color:var(--acink);border-color:var(--ac);font-weight:600}
 button:disabled{opacity:.6;cursor:wait}
 :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
@@ -69,6 +69,9 @@ dialog section .actions button{flex:0 0 auto}
 .season th:first-child{width:56%}
 .season .muted{font-weight:400;font-size:.8rem}
 button.calendar{width:100%;margin-top:12px;font-weight:600}
+header select{flex:1 1 40%;width:auto}
+#toast{position:fixed;inset:auto auto calc(140px + env(safe-area-inset-bottom)) 50%;transform:translateX(-50%);margin:0;border:0;border-radius:10px;padding:10px 16px;background:var(--ink);color:var(--bg);width:max-content;max-width:calc(100% - 32px);box-shadow:0 4px 14px #0004}
+#toast.bad{background:var(--err)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -77,14 +80,17 @@ button.calendar{width:100%;margin-top:12px;font-weight:600}
   <h1>HuntingDiary</h1>
   <span id="version" class="muted"></span>
   <button id="theme" type="button" aria-label="Cambia tema">Tema</button>
+  <button id="settings" type="button" aria-haspopup="dialog" hidden>Impostazioni</button>
   <button id="logout" type="button" hidden>Esci</button>
   <select id="season" aria-label="Annata venatoria" hidden></select>
+  <select id="region" aria-label="Regione" hidden></select>
   <nav id="nav" aria-label="Sezioni" hidden></nav>
 </header>
 <main>
   <p id="status" role="status"></p>
   <div id="view"></div>
 </main>
+<div id="toast" popover="manual" role="status"></div>
 <dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
 
 <!-- @neon/neon-js 0.10.2 incluso nel file: non modificare -->
@@ -177,8 +183,16 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 const NEON_AUTH_URL = 'https://ep-odd-cloud-bhb79vg5.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth';
 const NEON_DATA_URL = 'https://ep-odd-cloud-bhb79vg5.apirest.c-10.eu-central-1.aws.neon.tech/neondb/rest/v1';
 
-const APP_VERSION = '1.7.0'; // aggiorna a ogni modifica
+const APP_VERSION = '1.9.0'; // aggiorna a ogni modifica
 const $ = id => document.getElementById(id);
+let toastTimer;
+// popover: resta visibile anche sopra un dialog modale
+const toast = (msg, error = false) => {
+  const t = $('toast');
+  clearTimeout(toastTimer);
+  t.hidePopover?.(); t.textContent = msg; t.classList.toggle('bad', error); t.showPopover?.();
+  toastTimer = setTimeout(() => t.hidePopover?.(), error ? 6000 : 3000);
+};
 $('version').textContent = `v${APP_VERSION}`;
 // Solo textContent/append: nessun innerHTML con dati utente (XSS)
 const h = (tag, attrs = {}, ...kids) => {
@@ -233,16 +247,23 @@ const speciesName = id => db.selvatici.find(s => s.id === id)?.nome ?? '?';
 const periodsOf = l => db.periodi.filter(p => p.limite_id === l.id).sort((a, b) => a.data_inizio.localeCompare(b.data_inizio));
 const ADMIN_EMAIL = 'giopel@tiscali.it'; // solo per la UI: il vincolo vero è la RLS
 const REGIONI = ['Abruzzo','Basilicata','Calabria','Campania','Emilia-Romagna','Friuli-Venezia Giulia','Lazio','Liguria','Lombardia','Marche','Molise','Piemonte','Puglia','Sardegna','Sicilia','Toscana','Trentino-Alto Adige','Umbria','Valle d\'Aosta','Veneto'];
+const ofAnnata = (rows, a) => inSeason(rows, a).filter(r => r.regione === a.regione);
+const selected = () => db.annate.filter(a => (!seasonKey || a.descrizione === seasonKey) && (!regionId || a.regione === regionId));
+const diaryRows = () => {
+  let rows = regionId ? db.giornate.filter(r => r.regione === regionId) : db.giornate;
+  if (seasonKey) { const sel = selected(); rows = rows.filter(r => sel.some(a => ofAnnata([r], a).length)); }
+  return rows;
+};
 const seasonLabel = a => `${a.descrizione} (${a.regione})`;
-let isAdmin = false, yearId = new Date().getFullYear(), regionId = '';
+let isAdmin = false, yearId = new Date().getFullYear(), regionId = '', defaultRegion = '';
 const isAmmo = v => v.tipologia === 'cartucce';
 const AMMO = ['marca', 'modello', 'piombo', 'grammatura'];
 const ENTITIES = {
-  giornate: { title: 'Diario', add: 'Aggiungi giornata', empty: 'Nessuna giornata in questa annata.',
-    fields: [F('data', 'Data', 'date'), F('selvatico_id', 'Selvatico', 'species', { required: false }),
+  giornate: { title: 'Diario', add: 'Aggiungi giornata', empty: 'Nessuna giornata per i filtri scelti.',
+    fields: [F('data', 'Data', 'date'), F('regione', 'Regione', 'select', { options: REGIONI, placeholder: 'Scegli la regione' }), F('selvatico_id', 'Selvatico', 'species', { required: false }),
       F('recuperati', 'Capi recuperati', 'number', { min: 0, step: 1, value: 0 }), F('persi', 'Capi persi', 'number', { min: 0, step: 1, value: 0 }), F('note', 'Note', 'textarea', { required: false })],
     main: r => r.selvatico_id ? `${db.selvatici.find(s => s.id === r.selvatico_id)?.nome ?? '?'}: ${r.recuperati} recuperati, ${r.persi} persi` : 'Uscita a vuoto',
-    sub: r => r.note },
+    sub: r => [r.regione, r.note].filter(Boolean).join(' · ') },
   acquisti: { title: 'Acquisti', add: 'Aggiungi acquisto', empty: 'Nessun acquisto in questo anno.',
     fields: [F('data', 'Data', 'date'), F('negozio', 'Negozio'), F('tipologia', 'Tipologia', 'select', { options: ['cartucce', 'abbigliamento', 'accessori'] }),
       F('descrizione', 'Descrizione', 'text', { when: v => v.tipologia !== 'cartucce' }),
@@ -267,7 +288,7 @@ const ENTITIES = {
 };
 
 /* ---- stato e dati ---- */
-let sb, userId = null, tab = 'dash', seasonId = null;
+let sb, userId = null, tab = 'dash', seasonKey = null; // descrizione annata, '' = tutte
 let db = { giornate: [], acquisti: [], selvatici: [], annate: [], limiti: [], periodi: [] };
 
 const errText = e => {
@@ -292,8 +313,11 @@ async function load() {
   $('status').textContent = 'Caricamento…'; $('view').replaceChildren();
   try {
     const names = Object.keys(db);
-    const res = await Promise.all(names.map(fetchAll));
+    const [res, profile] = await Promise.all([Promise.all(names.map(fetchAll)),
+      sb.from('profili').select('regione_default').abortSignal(AbortSignal.timeout(15000)).then(check)]);
     if (uid !== userId) return;
+    defaultRegion = profile[0]?.regione_default || '';
+    regionId = defaultRegion;
     names.forEach((n, i) => db[n] = res[i]);
     $('status').textContent = '';
     render();
@@ -304,59 +328,61 @@ async function load() {
 }
 
 /* ---- viste ---- */
-function renderFilter(seasons) {
-  let options, value, label;
-  if (tab === 'acquisti') { // anno civile
-    const years = [...new Set([new Date().getFullYear(), ...db.acquisti.map(r => Number(r.data.slice(0, 4)))])].sort((a, b) => b - a);
-    options = [[0, 'Tutti gli anni'], ...years.map(y => [y, String(y)])]; value = yearId; label = 'Anno';
-  } else if (tab === 'annate') {
-    const regions = [...new Set(db.annate.map(a => a.regione))].sort();
-    if (regionId && !regions.includes(regionId)) regionId = '';
-    options = [['', 'Tutte le regioni'], ...regions.map(r => [r, r])]; value = regionId; label = 'Regione';
-  } else {
-    options = [[0, 'Tutte le annate'], ...seasons.map(a => [a.id, seasonLabel(a)])]; value = seasonId ?? 0; label = 'Annata venatoria';
-  }
-  const sel = $('season');
-  sel.hidden = tab === 'selvatici';
+function fillSelect(sel, label, options, value) {
+  sel.hidden = !options;
+  if (!options) return;
   sel.setAttribute('aria-label', label);
   sel.replaceChildren(...options.map(([v, t]) => h('option', { value: v }, t)));
   sel.value = value;
 }
 
+function renderFilter(seasons) {
+  const regions = [...new Set([...db.annate, ...db.giornate].map(x => x.regione).concat(defaultRegion || []))].sort();
+  if (regionId && !regions.includes(regionId)) regionId = '';
+  const regionOptions = [['', 'Tutte le regioni'], ...regions.map(r => [r, r])];
+  const diary = tab === 'dash' || tab === 'giornate';
+  if (tab === 'acquisti') { // anno civile
+    const years = [...new Set([new Date().getFullYear(), ...db.acquisti.map(r => Number(r.data.slice(0, 4)))])].sort((a, b) => b - a);
+    fillSelect($('season'), 'Anno', [[0, 'Tutti gli anni'], ...years.map(y => [y, String(y)])], yearId);
+  } else fillSelect($('season'), 'Annata venatoria', diary && [['', 'Tutte le annate'], ...[...new Set(seasons.map(a => a.descrizione))].map(d => [d, d])], seasonKey);
+  fillSelect($('region'), 'Regione', (diary || tab === 'annate') && regionOptions, regionId);
+}
+
 function render() {
   const seasons = [...db.annate].sort((a, b) => b.data_inizio.localeCompare(a.data_inizio));
   // default: annata in corso, altrimenti la più recente
-  if (seasonId !== 0 && !seasons.some(s => s.id === seasonId))
-    seasonId = (seasons.find(s => s.data_inizio <= today() && s.data_fine >= today()) || seasons[0])?.id ?? null;
+  if (seasonKey !== '' && !seasons.some(a => a.descrizione === seasonKey))
+    seasonKey = (seasons.find(a => a.data_inizio <= today() && a.data_fine >= today()) || seasons[0])?.descrizione ?? '';
   renderFilter(seasons);
   $('nav').replaceChildren(...[['dash', 'Dashboard'], ['giornate', 'Diario'], ['acquisti', 'Acquisti'], ['selvatici', 'Selvatici'], ['annate', 'Annate']]
     .map(([k, t]) => h('button', { 'aria-current': k === tab && 'page', onclick: () => { tab = k; render(); $('nav').querySelector('[aria-current]').focus(); } }, t)));
-  const season = db.annate.find(s => s.id === seasonId);
-  tab === 'dash' ? renderDash(season) : renderList(tab, season);
+  tab === 'dash' ? renderDash() : renderList(tab);
 }
 
-function renderDash(season) {
-  const s = stats(inSeason(db.giornate, season), db.selvatici);
+function renderDash() {
+  const s = stats(diaryRows(), db.selvatici);
+  const match = seasonKey ? selected() : [];
+  const season = match.length === 1 ? match[0] : null; // serve un'unica annata per calendario e dettagli
   $('view').replaceChildren(
     h('button', { type: 'button', class: 'primary fab', 'aria-label': ENTITIES.giornate.add, title: ENTITIES.giornate.add, onclick: () => openForm('giornate') }, '+'),
     h('div', { class: 'stats' }, [['giorni di caccia', s.days], ['capi totali', s.species.reduce((t, x) => t + x.rec + x.persi, 0)],
       ['recuperati', s.species.reduce((t, x) => t + x.rec, 0)], ['persi', s.species.reduce((t, x) => t + x.persi, 0)]]
       .map(([label, n]) => h('div', { class: 'stat' }, h('b', {}, String(n)), label))),
     h('button', { type: 'button', class: 'calendar', 'aria-haspopup': 'dialog', onclick: () => season ? showSeason(season)
-      : openDetail('Calendario venatorio', h('p', {}, 'Scegli un’annata dal menu in alto.')) }, 'Calendario venatorio'),
+      : openDetail('Calendario venatorio', h('p', {}, 'Scegli un’annata e una regione dai menu in alto.')) }, 'Calendario venatorio'),
     h('h2', {}, 'Totali per selvatico'),
     s.species.length
       ? h('div', { class: 'panel' }, h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Totale', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(x) }, x.nome)), h('td', {}, String(x.rec)),
-            h('td', {}, String(x.persi)), h('td', {}, countBtn(x.rec + x.persi, 'capi', () => showDays(x, season?.id ?? 0))), h('td', {}, String(x.giorni)))))))
+          h('tbody', {}, s.species.map(x => h('tr', {}, h('th', { scope: 'row' }, h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(x, 0, regionId) }, x.nome)), h('td', {}, String(x.rec)),
+            h('td', {}, String(x.persi)), h('td', {}, countBtn(x.rec + x.persi, 'capi', () => showDays(x, season?.id ?? 0, undefined, regionId))), h('td', {}, String(x.giorni)))))))
       : h('p', { class: 'muted' }, 'Ancora nessun selvatico registrato in questa annata.'));
 }
 
 // Righe raggruppate per annata (solo i gruppi non vuoti), dalla più recente
 const seasonGroups = rows => {
   const groups = [...db.annate].sort((a, b) => b.data_inizio.localeCompare(a.data_inizio))
-    .map(a => [seasonLabel(a), inSeason(rows, a), a.id]);
-  groups.push(['Fuori annata', rows.filter(r => !db.annate.some(a => inSeason([r], a).length)), -1]);
+    .map(a => [seasonLabel(a), ofAnnata(rows, a), a.id]);
+  groups.push(['Fuori annata', rows.filter(r => !db.annate.some(a => ofAnnata([r], a).length)), -1]);
   return groups.filter(([, list]) => list.length);
 };
 const countBtn = (n, label, onclick) => n
@@ -381,31 +407,31 @@ function openDetail(title, body, back) {
 }
 
 // Riepilogo per annata, indipendente dal filtro in testata
-function showSpecies(sp, sid = 0) {
-  const all = db.giornate.filter(r => r.selvatico_id === sp.id);
+function showSpecies(sp, sid = 0, reg = '') {
+  const all = db.giornate.filter(r => r.selvatico_id === sp.id && (!reg || r.regione === reg));
   const groups = seasonGroups(all);
   const shown = sid ? groups.filter(g => g[2] === sid) : groups;
   const rows = [...new Set(shown.flatMap(g => g[1]))]; // annate di più regioni: niente doppi conteggi
   const line = (label, list, id) => h('tr', {}, h('th', { scope: 'row' }, label),
     ['recuperati', 'persi'].map(k => h('td', {}, String(list.reduce((t, r) => t + r[k], 0)))),
-    h('td', {}, countBtn(list.reduce((t, r) => t + r.recuperati + r.persi, 0), 'capi', () => showDays(sp, id, () => showSpecies(sp, sid)))),
+    h('td', {}, countBtn(list.reduce((t, r) => t + r.recuperati + r.persi, 0), 'capi', () => showDays(sp, id, () => showSpecies(sp, sid, reg), reg))),
     h('td', {}, String(new Set(list.map(r => r.data)).size)));
-  openDetail(sp.nome, !all.length ? h('p', { class: 'muted' }, 'Nessuna giornata registrata per questo selvatico.') : h('div', {}, seasonPicker(groups, sid, id => showSpecies(sp, id)), h('table', {},
+  openDetail(sp.nome, !all.length ? h('p', { class: 'muted' }, 'Nessuna giornata registrata per questo selvatico.') : h('div', {}, seasonPicker(groups, sid, id => showSpecies(sp, id, reg)), h('table', {},
     h('thead', {}, h('tr', {}, ['Annata', 'Recuperati', 'Persi', 'Totale', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
     h('tbody', {}, shown.map(([label, list, id]) => line(label, list, id))),
     h('tfoot', {}, line('Totale', rows, sid)))));
 }
 
 // Elenco delle giornate con almeno un capo recuperato (o perso)
-function showDays(sp, sid = 0, back) {
-  const groups = seasonGroups(db.giornate.filter(r => r.selvatico_id === sp.id && r.recuperati + r.persi > 0));
+function showDays(sp, sid = 0, back, reg = '') {
+  const groups = seasonGroups(db.giornate.filter(r => r.selvatico_id === sp.id && (!reg || r.regione === reg) && r.recuperati + r.persi > 0));
   const shown = sid ? groups.filter(g => g[2] === sid) : groups;
   const season = db.annate.find(a => a.id === sid);
-  let all = db.giornate.filter(r => r.selvatico_id === sp.id);
-  if (season) all = inSeason(all, season);
-  else if (sid === -1) all = all.filter(r => !db.annate.some(a => inSeason([r], a).length));
+  let all = db.giornate.filter(r => r.selvatico_id === sp.id && (!reg || r.regione === reg));
+  if (season) all = ofAnnata(all, season);
+  else if (sid === -1) all = all.filter(r => !db.annate.some(a => ofAnnata([r], a).length));
   const sum = key => all.reduce((t, r) => t + r[key], 0);
-  openDetail(`${sp.nome}: giornate`, h('div', {}, seasonPicker(groups, sid, id => showDays(sp, id, back)),
+  openDetail(`${sp.nome}: giornate`, h('div', {}, seasonPicker(groups, sid, id => showDays(sp, id, back, reg)),
     h('p', {}, h('strong', {}, `Totale recuperati: ${sum('recuperati')}, persi: ${sum('persi')}, totale: ${sum('recuperati') + sum('persi')}`)), shown.map(([label, list]) => [
     h('h3', {}, label),
     h('table', { class: 'days' },
@@ -444,7 +470,7 @@ function showLimits(annata) {
 
 // Riepilogo annata: periodi, limiti e abbattuti (solo recuperati) per selvatico
 function showSeason(annata) {
-  const days = inSeason(db.giornate, annata);
+  const days = ofAnnata(db.giornate, annata);
   const limits = db.limiti.filter(l => l.annata_id === annata.id);
   const ids = new Set([...limits.map(l => l.selvatico_id), ...days.filter(r => r.recuperati > 0).map(r => r.selvatico_id)]);
   const rows = [...ids].sort((a, b) => speciesName(a).localeCompare(speciesName(b))).map(id => {
@@ -468,17 +494,15 @@ function showSeason(annata) {
 
 // Riquadro sotto il selvatico nel diario: periodo, limiti, abbattuti (solo recuperati) e residuo
 function limitInfo(v, rowId) {
-  if (!v.data || !v.selvatico_id) return [];
-  const list = db.annate.filter(a => inSeason([v], a).length);
-  if (!list.length) return [h('p', {}, 'La data non ricade in nessuna annata.')];
-  // più regioni per la stessa data: un riquadro per ciascuna
-  return list.flatMap(a => [list.length > 1 && h('h3', {}, a.regione), ...seasonLimitInfo(a, v, rowId)]).filter(Boolean);
+  if (!v.data || !v.selvatico_id || !v.regione) return [];
+  const annata = db.annate.find(a => ofAnnata([v], a).length);
+  return annata ? seasonLimitInfo(annata, v, rowId) : [h('p', {}, `Nessuna annata per ${v.regione} in questa data.`)];
 }
 function seasonLimitInfo(annata, { data, selvatico_id, recuperati }, rowId) {
   const lim = db.limiti.find(l => l.annata_id === annata.id && l.selvatico_id === selvatico_id);
   const periods = lim ? periodsOf(lim) : [];
   const period = periods.find(p => data >= p.data_inizio && data <= p.data_fine);
-  const others = inSeason(db.giornate, annata).filter(r => r.selvatico_id === selvatico_id && r.id !== rowId);
+  const others = ofAnnata(db.giornate, annata).filter(r => r.selvatico_id === selvatico_id && r.id !== rowId);
   const now = recuperati || 0;
   const total = list => list.reduce((t, r) => t + r.recuperati, now);
   const line = (label, done, max) => h('p', { class: max != null && done > max ? 'error' : null },
@@ -502,11 +526,29 @@ function seasonLimitInfo(annata, { data, selvatico_id, recuperati }, rowId) {
   ].filter(Boolean);
 }
 
-function renderList(table, season) {
+function openSettings() {
+  const sel = h('select', {}, h('option', { value: '' }, 'Nessuna'), REGIONI.map(r => h('option', { value: r }, r)));
+  sel.value = defaultRegion;
+  const err = h('p', { class: 'error', role: 'alert' });
+  const save = h('button', { class: 'primary' }, 'Salva');
+  openDetail('Impostazioni', h('form', { onsubmit: async ev => {
+    ev.preventDefault();
+    save.disabled = true; err.textContent = '';
+    try {
+      const v = sel.value;
+      check(v ? await sb.from('profili').upsert({ regione_default: v }, { onConflict: 'user_id' })
+        : await sb.from('profili').delete().neq('regione_default', ''));
+      defaultRegion = regionId = v;
+      $('dlg').close(); render(); toast('Impostazioni salvate.');
+    } catch (e) { err.textContent = errText(e); save.disabled = false; }
+  } }, h('label', {}, 'Regione di default', sel), err, h('div', { class: 'actions' }, save)));
+}
+
+function renderList(table) {
   const ent = ENTITIES[table];
   const dated = table === 'giornate' || table === 'acquisti';
   let rows = db[table];
-  if (table === 'giornate') rows = inSeason(rows, season);
+  if (table === 'giornate') rows = diaryRows();
   if (table === 'acquisti' && yearId) rows = rows.filter(r => r.data.startsWith(String(yearId)));
   if (table === 'annate' && regionId) rows = rows.filter(r => r.regione === regionId);
   const canEdit = table !== 'selvatici' || isAdmin;
@@ -536,12 +578,15 @@ async function remove(table, row, btn, after) {
   try {
     check(await sb.from(table).delete().eq('id', row.id));
     db[table] = db[table].filter(r => r.id !== row.id);
-    render(); $('status').textContent = 'Voce eliminata.'; after?.();
-  } catch (e) { if (after) alert(errText(e)); else $('status').textContent = errText(e); btn.disabled = false; }
+    render(); after?.(); toast('Voce eliminata.');
+  } catch (e) { toast(errText(e), true); btn.disabled = false; }
 }
 
 function openForm(table, row, preset = {}, after) {
   const ent = ENTITIES[table], dlg = $('dlg'), inputs = {};
+  // nuova giornata: regione del filtro, altrimenti quella dell'ultima registrata
+  if (!row && table === 'giornate') preset = { regione: regionId || [...db.giornate].sort((a, b) => b.data.localeCompare(a.data))[0]?.regione || defaultRegion, ...preset };
+  if (!row && table === 'annate') preset = { regione: regionId || defaultRegion, ...preset };
   const fields = ent.fields.map(f => {
     const a = { name: f.k, required: f.required };
     let el;
@@ -601,12 +646,12 @@ function openForm(table, row, preset = {}, after) {
   if (table === 'giornate') {
     const info = h('div', { class: 'info', 'aria-live': 'polite' });
     const update = () => {
-      info.replaceChildren(...limitInfo({ data: inputs.data.value, selvatico_id: Number(inputs.selvatico_id.value),
+      info.replaceChildren(...limitInfo({ data: inputs.data.value, regione: inputs.regione.value, selvatico_id: Number(inputs.selvatico_id.value),
         recuperati: Number(inputs.recuperati.value) }, row?.id));
     };
-    for (const k of ['data', 'selvatico_id', 'recuperati']) inputs[k].addEventListener('input', update);
+    for (const k of ['data', 'regione', 'selvatico_id', 'recuperati']) inputs[k].addEventListener('input', update);
     update();
-    fields.splice(2, 0, info);
+    fields.splice(3, 0, info);
   }
   const err = h('p', { class: 'error', role: 'alert' });
   const save = h('button', { class: 'primary' }, 'Salva');
@@ -634,7 +679,7 @@ function openForm(table, row, preset = {}, after) {
       const q = row ? sb.from(table).update(v).eq('id', row.id) : sb.from(table).insert(v);
       const saved = check(await q.select().single());
       db[table] = [...db[table].filter(r => r.id !== saved.id), saved];
-      dlg.close(); render(); $('status').textContent = 'Voce salvata.'; after?.();
+      dlg.close(); render(); after?.(); toast('Voce salvata.');
     } catch (e) { err.textContent = errText(e); save.disabled = false; save.textContent = 'Salva'; } // i dati restano nel form
   };
   dlg.replaceChildren(form);
@@ -643,7 +688,7 @@ function openForm(table, row, preset = {}, after) {
 
 /* ---- autenticazione ---- */
 function showLogin() {
-  $('nav').hidden = $('season').hidden = $('logout').hidden = true;
+  $('nav').hidden = $('season').hidden = $('region').hidden = $('settings').hidden = $('logout').hidden = true;
   $('dlg').close(); $('status').textContent = '';
   const email = h('input', { type: 'email', autocomplete: 'username', required: true });
   try { email.value = localStorage.getItem('hd-user') || ''; } catch {}
@@ -727,9 +772,11 @@ $('theme').onclick = () => {
 if (new URLSearchParams(location.search).has('test')) runTests();
 else {
   sb = NeonLib.createClient({ auth: { url: NEON_AUTH_URL }, dataApi: { url: NEON_DATA_URL } });
+  $('settings').onclick = openSettings;
+  $('region').onchange = e => { regionId = e.target.value; render(); };
   $('season').onchange = e => {
     const v = e.target.value;
-    if (tab === 'acquisti') yearId = Number(v); else if (tab === 'annate') regionId = v; else seasonId = Number(v);
+    if (tab === 'acquisti') yearId = Number(v); else seasonKey = v;
     render();
   };
   $('logout').onclick = async () => {
@@ -749,11 +796,11 @@ else {
       let justLogged;
       try { justLogged = sessionStorage.getItem('hd-login'); sessionStorage.removeItem('hd-login'); } catch {}
       if (!id) {
-        db = { giornate: [], acquisti: [], selvatici: [], annate: [], limiti: [], periodi: [] }; seasonId = null; showLogin();
+        db = { giornate: [], acquisti: [], selvatici: [], annate: [], limiti: [], periodi: [] }; seasonKey = null; showLogin();
         if (justLogged) $('status').textContent = 'Il browser ha bloccato il cookie di sessione: consenti i cookie per questo sito e riprova.';
         return;
       }
-      $('nav').hidden = $('season').hidden = $('logout').hidden = false;
+      $('nav').hidden = $('season').hidden = $('settings').hidden = $('logout').hidden = false;
       load();
     });
   });
