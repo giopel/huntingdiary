@@ -68,6 +68,7 @@ section .actions{justify-content:start;flex-wrap:wrap;margin:8px 0}
 dialog section .actions button{flex:0 0 auto}
 .season th:first-child{width:56%}
 .season .muted{font-weight:400;font-size:.8rem}
+button.calendar{width:100%;margin-top:12px;font-weight:600}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -176,7 +177,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 const NEON_AUTH_URL = 'https://ep-odd-cloud-bhb79vg5.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth';
 const NEON_DATA_URL = 'https://ep-odd-cloud-bhb79vg5.apirest.c-10.eu-central-1.aws.neon.tech/neondb/rest/v1';
 
-const APP_VERSION = '1.5.0'; // aggiorna a ogni modifica
+const APP_VERSION = '1.6.0'; // aggiorna a ogni modifica
 const $ = id => document.getElementById(id);
 $('version').textContent = `v${APP_VERSION}`;
 // Solo textContent/append: nessun innerHTML con dati utente (XSS)
@@ -321,6 +322,8 @@ function renderDash(season) {
     h('div', { class: 'stats' }, [['giorni di caccia', s.days], ['capi totali', s.species.reduce((t, x) => t + x.rec + x.persi, 0)],
       ['recuperati', s.species.reduce((t, x) => t + x.rec, 0)], ['persi', s.species.reduce((t, x) => t + x.persi, 0)]]
       .map(([label, n]) => h('div', { class: 'stat' }, h('b', {}, String(n)), label))),
+    h('button', { type: 'button', class: 'calendar', 'aria-haspopup': 'dialog', onclick: () => season ? showSeason(season)
+      : openDetail('Calendario venatorio', h('p', {}, 'Scegli un’annata dal menu in alto.')) }, 'Calendario venatorio'),
     h('h2', {}, 'Totali per selvatico'),
     s.species.length
       ? h('div', { class: 'panel' }, h('table', {}, h('thead', {}, h('tr', {}, ['Selvatico', 'Recuperati', 'Persi', 'Totale', 'Giorni'].map(t => h('th', { scope: 'col' }, t)))),
