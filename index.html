@@ -72,6 +72,7 @@ button.calendar{width:100%;margin-top:12px;font-weight:600}
 header select{flex:1 1 40%;width:auto}
 #toast{position:fixed;inset:auto auto calc(140px + env(safe-area-inset-bottom)) 50%;transform:translateX(-50%);margin:0;border:0;border-radius:10px;padding:10px 16px;background:var(--ink);color:var(--bg);width:max-content;max-width:calc(100% - 32px);box-shadow:0 4px 14px #0004}
 #toast.bad{background:var(--err)}
+#settings{display:grid;place-items:center;width:44px;padding:0}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -80,7 +81,7 @@ header select{flex:1 1 40%;width:auto}
   <h1>HuntingDiary</h1>
   <span id="version" class="muted"></span>
   <button id="theme" type="button" aria-label="Cambia tema">Tema</button>
-  <button id="settings" type="button" aria-haspopup="dialog" hidden>Impostazioni</button>
+  <button id="settings" type="button" aria-haspopup="dialog" aria-label="Impostazioni" title="Impostazioni" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 2h3.4l.5 2.7 1.7.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.7 2.3.5v3.4l-2.3.5-.7 1.7 1.6 2.3-2.4 2.4-2.3-1.6-1.7.7-.5 2.4h-3.4l-.5-2.4-1.7-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.7L2 13.7v-3.4l2.3-.5.7-1.7-1.6-2.3 2.4-2.4 2.3 1.6 1.7-.7z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
   <button id="logout" type="button" hidden>Esci</button>
   <select id="season" aria-label="Annata venatoria" hidden></select>
   <select id="region" aria-label="Regione" hidden></select>
@@ -183,7 +184,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 const NEON_AUTH_URL = 'https://ep-odd-cloud-bhb79vg5.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth';
 const NEON_DATA_URL = 'https://ep-odd-cloud-bhb79vg5.apirest.c-10.eu-central-1.aws.neon.tech/neondb/rest/v1';
 
-const APP_VERSION = '1.9.0'; // aggiorna a ogni modifica
+const APP_VERSION = '1.9.1'; // aggiorna a ogni modifica
 const $ = id => document.getElementById(id);
 let toastTimer;
 // popover: resta visibile anche sopra un dialog modale
