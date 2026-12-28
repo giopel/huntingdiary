@@ -177,7 +177,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 const NEON_AUTH_URL = 'https://ep-odd-cloud-bhb79vg5.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth';
 const NEON_DATA_URL = 'https://ep-odd-cloud-bhb79vg5.apirest.c-10.eu-central-1.aws.neon.tech/neondb/rest/v1';
 
-const APP_VERSION = '1.6.0'; // aggiorna a ogni modifica
+const APP_VERSION = '1.7.0'; // aggiorna a ogni modifica
 const $ = id => document.getElementById(id);
 $('version').textContent = `v${APP_VERSION}`;
 // Solo textContent/append: nessun innerHTML con dati utente (XSS)
@@ -231,6 +231,10 @@ const validate = (table, v, row) => {
 const F = (k, label, type = 'text', extra = {}) => ({ k, label, type, required: true, ...extra });
 const speciesName = id => db.selvatici.find(s => s.id === id)?.nome ?? '?';
 const periodsOf = l => db.periodi.filter(p => p.limite_id === l.id).sort((a, b) => a.data_inizio.localeCompare(b.data_inizio));
+const ADMIN_EMAIL = 'giopel@tiscali.it'; // solo per la UI: il vincolo vero è la RLS
+const REGIONI = ['Abruzzo','Basilicata','Calabria','Campania','Emilia-Romagna','Friuli-Venezia Giulia','Lazio','Liguria','Lombardia','Marche','Molise','Piemonte','Puglia','Sardegna','Sicilia','Toscana','Trentino-Alto Adige','Umbria','Valle d\'Aosta','Veneto'];
+const seasonLabel = a => `${a.descrizione} (${a.regione})`;
+let isAdmin = false, yearId = new Date().getFullYear(), regionId = '';
 const isAmmo = v => v.tipologia === 'cartucce';
 const AMMO = ['marca', 'modello', 'piombo', 'grammatura'];
 const ENTITIES = {
@@ -239,7 +243,7 @@ const ENTITIES = {
       F('recuperati', 'Capi recuperati', 'number', { min: 0, step: 1, value: 0 }), F('persi', 'Capi persi', 'number', { min: 0, step: 1, value: 0 }), F('note', 'Note', 'textarea', { required: false })],
     main: r => r.selvatico_id ? `${db.selvatici.find(s => s.id === r.selvatico_id)?.nome ?? '?'}: ${r.recuperati} recuperati, ${r.persi} persi` : 'Uscita a vuoto',
     sub: r => r.note },
-  acquisti: { title: 'Acquisti', add: 'Aggiungi acquisto', empty: 'Nessun acquisto in questa annata.',
+  acquisti: { title: 'Acquisti', add: 'Aggiungi acquisto', empty: 'Nessun acquisto in questo anno.',
     fields: [F('data', 'Data', 'date'), F('negozio', 'Negozio'), F('tipologia', 'Tipologia', 'select', { options: ['cartucce', 'abbigliamento', 'accessori'] }),
       F('descrizione', 'Descrizione', 'text', { when: v => v.tipologia !== 'cartucce' }),
       F('marca', 'Marca', 'text', { when: isAmmo }), F('modello', 'Modello', 'text', { when: isAmmo }),
@@ -258,8 +262,8 @@ const ENTITIES = {
       F('max_giorno', 'Abbattimenti giornalieri (vuoto = senza limite)', 'number', { required: false, min: 0, step: 1 })],
     main: r => `periodo dal ${fmtDate(r.data_inizio)} al ${fmtDate(r.data_fine)}` },
   annate: { title: 'Annate', add: 'Aggiungi annata', empty: 'Crea un’annata per filtrare diario e dashboard.',
-    fields: [F('descrizione', 'Descrizione'), F('data_inizio', 'Data inizio', 'date'), F('data_fine', 'Data fine', 'date')],
-    main: r => r.descrizione, sub: r => `dal ${fmtDate(r.data_inizio)} al ${fmtDate(r.data_fine)}` }
+    fields: [F('descrizione', 'Descrizione'), F('regione', 'Regione', 'select', { options: REGIONI, placeholder: 'Scegli la regione' }), F('data_inizio', 'Data inizio', 'date'), F('data_fine', 'Data fine', 'date')],
+    main: r => r.descrizione, sub: r => `${r.regione}, dal ${fmtDate(r.data_inizio)} al ${fmtDate(r.data_fine)}` }
 };
 
 /* ---- stato e dati ---- */
@@ -287,8 +291,6 @@ async function load() {
   const uid = userId;
   $('status').textContent = 'Caricamento…'; $('view').replaceChildren();
   try {
-    // al primo accesso collega al tuo utente i dati importati
-    check(await sb.rpc('assegna_dati_importati'));
     const names = Object.keys(db);
     const res = await Promise.all(names.map(fetchAll));
     if (uid !== userId) return;
@@ -302,13 +304,31 @@ async function load() {
 }
 
 /* ---- viste ---- */
+function renderFilter(seasons) {
+  let options, value, label;
+  if (tab === 'acquisti') { // anno civile
+    const years = [...new Set([new Date().getFullYear(), ...db.acquisti.map(r => Number(r.data.slice(0, 4)))])].sort((a, b) => b - a);
+    options = [[0, 'Tutti gli anni'], ...years.map(y => [y, String(y)])]; value = yearId; label = 'Anno';
+  } else if (tab === 'annate') {
+    const regions = [...new Set(db.annate.map(a => a.regione))].sort();
+    if (regionId && !regions.includes(regionId)) regionId = '';
+    options = [['', 'Tutte le regioni'], ...regions.map(r => [r, r])]; value = regionId; label = 'Regione';
+  } else {
+    options = [[0, 'Tutte le annate'], ...seasons.map(a => [a.id, seasonLabel(a)])]; value = seasonId ?? 0; label = 'Annata venatoria';
+  }
+  const sel = $('season');
+  sel.hidden = tab === 'selvatici';
+  sel.setAttribute('aria-label', label);
+  sel.replaceChildren(...options.map(([v, t]) => h('option', { value: v }, t)));
+  sel.value = value;
+}
+
 function render() {
   const seasons = [...db.annate].sort((a, b) => b.data_inizio.localeCompare(a.data_inizio));
   // default: annata in corso, altrimenti la più recente
   if (seasonId !== 0 && !seasons.some(s => s.id === seasonId))
     seasonId = (seasons.find(s => s.data_inizio <= today() && s.data_fine >= today()) || seasons[0])?.id ?? null;
-  $('season').replaceChildren(h('option', { value: 0 }, 'Tutte le annate'), ...seasons.map(s => h('option', { value: s.id }, s.descrizione)));
-  $('season').value = seasonId ?? 0;
+  renderFilter(seasons);
   $('nav').replaceChildren(...[['dash', 'Dashboard'], ['giornate', 'Diario'], ['acquisti', 'Acquisti'], ['selvatici', 'Selvatici'], ['annate', 'Annate']]
     .map(([k, t]) => h('button', { 'aria-current': k === tab && 'page', onclick: () => { tab = k; render(); $('nav').querySelector('[aria-current]').focus(); } }, t)));
   const season = db.annate.find(s => s.id === seasonId);
@@ -335,7 +355,7 @@ function renderDash(season) {
 // Righe raggruppate per annata (solo i gruppi non vuoti), dalla più recente
 const seasonGroups = rows => {
   const groups = [...db.annate].sort((a, b) => b.data_inizio.localeCompare(a.data_inizio))
-    .map(a => [a.descrizione, inSeason(rows, a), a.id]);
+    .map(a => [seasonLabel(a), inSeason(rows, a), a.id]);
   groups.push(['Fuori annata', rows.filter(r => !db.annate.some(a => inSeason([r], a).length)), -1]);
   return groups.filter(([, list]) => list.length);
 };
@@ -365,7 +385,7 @@ function showSpecies(sp, sid = 0) {
   const all = db.giornate.filter(r => r.selvatico_id === sp.id);
   const groups = seasonGroups(all);
   const shown = sid ? groups.filter(g => g[2] === sid) : groups;
-  const rows = shown.flatMap(g => g[1]);
+  const rows = [...new Set(shown.flatMap(g => g[1]))]; // annate di più regioni: niente doppi conteggi
   const line = (label, list, id) => h('tr', {}, h('th', { scope: 'row' }, label),
     ['recuperati', 'persi'].map(k => h('td', {}, String(list.reduce((t, r) => t + r[k], 0)))),
     h('td', {}, countBtn(list.reduce((t, r) => t + r.recuperati + r.persi, 0), 'capi', () => showDays(sp, id, () => showSpecies(sp, sid)))),
@@ -417,7 +437,7 @@ function showLimits(annata) {
           button('Modifica', () => openForm('periodi', p, preset, back), `Modifica periodo di ${name}`),
           button('Elimina', e => remove('periodi', p, e.target, back), `Elimina periodo di ${name}`))))));
   };
-  openDetail(`Limiti ${annata.descrizione}`, h('div', {},
+  openDetail(`Limiti ${seasonLabel(annata)}`, h('div', {},
     h('button', { type: 'button', class: 'primary', onclick: () => openForm('limiti', null, { annata_id: annata.id }, back) }, 'Aggiungi selvatico'),
     list.length ? list.map(species) : h('p', { class: 'muted' }, 'Nessun limite impostato per questa annata.')));
 }
@@ -439,7 +459,7 @@ function showSeason(annata) {
       h('td', {}, String(l?.max_anno ?? '–')),
       h('td', { class: l?.max_anno != null && done > l.max_anno ? 'error' : null }, String(done)));
   });
-  openDetail(`Annata ${annata.descrizione}`, rows.length
+  openDetail(`Annata ${seasonLabel(annata)}`, rows.length
     ? h('table', { class: 'days season' },
         h('thead', {}, h('tr', {}, ['Selvatico e periodi', 'Max annata', 'Abbattuti'].map(t => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, rows))
@@ -447,10 +467,14 @@ function showSeason(annata) {
 }
 
 // Riquadro sotto il selvatico nel diario: periodo, limiti, abbattuti (solo recuperati) e residuo
-function limitInfo({ data, selvatico_id, recuperati }, rowId) {
-  if (!data || !selvatico_id) return [];
-  const annata = db.annate.find(a => inSeason([{ data }], a).length);
-  if (!annata) return [h('p', {}, 'La data non ricade in nessuna annata.')];
+function limitInfo(v, rowId) {
+  if (!v.data || !v.selvatico_id) return [];
+  const list = db.annate.filter(a => inSeason([v], a).length);
+  if (!list.length) return [h('p', {}, 'La data non ricade in nessuna annata.')];
+  // più regioni per la stessa data: un riquadro per ciascuna
+  return list.flatMap(a => [list.length > 1 && h('h3', {}, a.regione), ...seasonLimitInfo(a, v, rowId)]).filter(Boolean);
+}
+function seasonLimitInfo(annata, { data, selvatico_id, recuperati }, rowId) {
   const lim = db.limiti.find(l => l.annata_id === annata.id && l.selvatico_id === selvatico_id);
   const periods = lim ? periodsOf(lim) : [];
   const period = periods.find(p => data >= p.data_inizio && data <= p.data_fine);
@@ -481,12 +505,16 @@ function limitInfo({ data, selvatico_id, recuperati }, rowId) {
 function renderList(table, season) {
   const ent = ENTITIES[table];
   const dated = table === 'giornate' || table === 'acquisti';
-  let rows = dated ? inSeason(db[table], season) : db[table];
+  let rows = db[table];
+  if (table === 'giornate') rows = inSeason(rows, season);
+  if (table === 'acquisti' && yearId) rows = rows.filter(r => r.data.startsWith(String(yearId)));
+  if (table === 'annate' && regionId) rows = rows.filter(r => r.regione === regionId);
+  const canEdit = table !== 'selvatici' || isAdmin;
   const key = dated ? 'data' : table === 'annate' ? 'data_inizio' : 'nome';
   rows = [...rows].sort((a, b) => table === 'selvatici' ? a[key].localeCompare(b[key]) : b[key].localeCompare(a[key]) || b.id - a.id);
   $('view').replaceChildren(
     h('h2', {}, ent.title),
-    h('button', { type: 'button', class: 'primary fab', 'aria-label': ent.add, title: ent.add, onclick: () => openForm(table) }, '+'),
+    canEdit ? h('button', { type: 'button', class: 'primary fab', 'aria-label': ent.add, title: ent.add, onclick: () => openForm(table) }, '+') : '',
     table === 'acquisti' && rows.length ? h('p', {}, `Spesa: ${euro(rows.reduce((t, r) => t + Math.round(r.costo * 100), 0) / 100)}`) : '',
     rows.length ? h('ul', {}, rows.map(r => h('li', { class: !dated && 'plain', },
       dated && h('div', { class: 'date num' }, h('b', {}, r.data.slice(8)), h('span', {}, `${r.data.slice(5, 7)}/${r.data.slice(2, 4)}`)),
@@ -494,7 +522,7 @@ function renderList(table, season) {
         ? h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSpecies(r) }, r.nome)
         : table === 'annate' ? h('button', { class: 'link', 'aria-haspopup': 'dialog', onclick: () => showSeason(r) }, r.descrizione)
         : h('strong', {}, ent.main(r)), h('div', { class: 'muted' }, ent.sub?.(r) || '')),
-      h('div', { class: 'actions' },
+      h('div', { class: 'actions', hidden: !canEdit },
         table === 'annate' && h('button', { onclick: () => showLimits(r) }, 'Selvatici'),
         h('button', { onclick: () => openForm(table, r), 'aria-label': `Modifica ${ent.main(r)}` }, 'Modifica'),
         h('button', { onclick: e => remove(table, r, e.target), 'aria-label': `Elimina ${ent.main(r)}` }, 'Elimina')))))
@@ -518,7 +546,7 @@ function openForm(table, row, preset = {}, after) {
     const a = { name: f.k, required: f.required };
     let el;
     if (f.type === 'textarea') el = h('textarea', { ...a, rows: 3, maxlength: 2000 });
-    else if (f.type === 'select') el = h('select', a, f.options.map(o => h('option', { value: o }, o)));
+    else if (f.type === 'select') el = h('select', a, f.placeholder && h('option', { value: '' }, f.placeholder), f.options.map(o => h('option', { value: o }, o)));
     else if (f.type === 'species') el = h('select', a, h('option', { value: '' }, table === 'giornate' ? 'Nessuno (uscita a vuoto)' : 'Scegli…'),
       [...db.selvatici].sort((x, y) => x.nome.localeCompare(y.nome)).map(s => h('option', { value: s.id }, s.nome)));
     else el = h('input', { ...a, type: f.type, min: f.min, step: f.step, maxlength: f.type === 'text' ? 120 : null });
@@ -699,7 +727,11 @@ $('theme').onclick = () => {
 if (new URLSearchParams(location.search).has('test')) runTests();
 else {
   sb = NeonLib.createClient({ auth: { url: NEON_AUTH_URL }, dataApi: { url: NEON_DATA_URL } });
-  $('season').onchange = e => { seasonId = Number(e.target.value); render(); };
+  $('season').onchange = e => {
+    const v = e.target.value;
+    if (tab === 'acquisti') yearId = Number(v); else if (tab === 'annate') regionId = v; else seasonId = Number(v);
+    render();
+  };
   $('logout').onclick = async () => {
     const { error } = await sb.auth.signOut();
     if (error) $('status').textContent = errText(error);
@@ -711,6 +743,7 @@ else {
     const id = session?.user.id ?? null;
     if (id === userId && event !== 'INITIAL_SESSION') return; // evita ricarichi al refresh token
     userId = id;
+    isAdmin = session?.user.email?.toLowerCase() === ADMIN_EMAIL;
     // setTimeout: le query partono fuori dal callback di autenticazione
     setTimeout(() => {
       let justLogged;
